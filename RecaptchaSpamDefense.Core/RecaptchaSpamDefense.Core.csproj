@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Folder Include="Domain\" />
+    <Folder Include="Infrastructure\Common\" />
+    <Folder Include="Infrastructure\Spam\" />
+    <Folder Include="Infrastructure\Recaptcha\" />
+    <Folder Include="Composition\" />
+    <Folder Include="Spam\" />
+    <Folder Include="Recaptcha\" />
+    <Folder Include="Options\" />
+  </ItemGroup>
+
+</Project>

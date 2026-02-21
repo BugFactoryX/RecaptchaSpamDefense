@@ -6,4 +6,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Folder Include="Features\Contact\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RecaptchaSpamDefense.Core\RecaptchaSpamDefense.Core.csproj" />
+  </ItemGroup>
+
 </Project>
