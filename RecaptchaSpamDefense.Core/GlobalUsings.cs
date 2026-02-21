@@ -1,0 +1,9 @@
+﻿global using Microsoft.Extensions.Configuration;
+global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.Options;
+global using RecaptchaSpamDefense.Core.Options;
+global using RecaptchaSpamDefense.Core.Options.Validations;
+global using RecaptchaSpamDefense.Core.Domain;
+global using RecaptchaSpamDefense.Core.Recaptcha;
+global using RecaptchaSpamDefense.Core.Infrastructure.Spam;
+global using System.Collections.Concurrent;

@@ -1,5 +1,5 @@
 <Solution>
-  <Project Path="../../../../../../source/repos/RecaptchaSpamDefense/RecaptchaSpamDefense.Core/RecaptchaSpamDefense.Core.csproj" />
-  <Project Path="../../../../../../source/repos/RecaptchaSpamDefense/RecaptchaSpamDefense.Web.IntegrationTests/RecaptchaSpamDefense.Web.IntegrationTests.csproj" />
-  <Project Path="../../../../../../source/repos/RecaptchaSpamDefense/RecaptchaSpamDefense.Web/RecaptchaSpamDefense.Web.csproj" />
+  <Project Path="RecaptchaSpamDefense.Core/RecaptchaSpamDefense.Core.csproj" />
+  <Project Path="RecaptchaSpamDefense.Web/RecaptchaSpamDefense.Web.csproj" />
+  <Project Path="RecaptchaSpamDefense.Web.IntegrationTests/RecaptchaSpamDefense.Web.IntegrationTests.csproj" />
 </Solution>
