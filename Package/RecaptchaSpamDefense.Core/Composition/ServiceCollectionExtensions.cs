@@ -16,6 +16,15 @@ public static class ServiceCollectionExtensions
       .Bind(configuration.GetSection(SpamDefenseOptions.SectionName))
       .ValidateOnStart();
 
+
+    services.AddHttpClient<GoogleRecaptchaClient>(client =>
+    {
+      client.BaseAddress = new Uri("https://www.google.com/recaptcha/api/");
+      client.Timeout = TimeSpan.FromSeconds(10);
+    });
+
+    services.AddSingleton<IRecaptchaVerifier, RecaptchaVerifier>();
+
     return services;
   }
 }

@@ -25,10 +25,8 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
 
     var now = DateTimeOffset.UtcNow;
 
-    var entry = _entries.AddOrUpdate(
-      key,
-      _ => new Entry(windowSeconds, now),
-      (_, existing) => existing);
+    var entry = _entries.AddOrUpdate(key,
+      _ => new Entry(windowSeconds, now), (_, existing) => existing);
 
     lock (entry)
     {

@@ -7,3 +7,8 @@ global using RecaptchaSpamDefense.Core.Domain;
 global using RecaptchaSpamDefense.Core.Recaptcha;
 global using RecaptchaSpamDefense.Core.Infrastructure.Spam;
 global using System.Collections.Concurrent;
+global using System.Text.Json.Serialization;
+global using RecaptchaSpamDefense.Core.Infrastructure.Common;
+global using System.Net.Http.Headers;
+global using System.Text.Json;
+global using RecaptchaSpamDefense.Core.Infrastructure.Recaptcha;
