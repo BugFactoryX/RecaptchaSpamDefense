@@ -1,5 +1,13 @@
 <Solution>
-  <Project Path="RecaptchaSpamDefense.Core/RecaptchaSpamDefense.Core.csproj" />
-  <Project Path="RecaptchaSpamDefense.Web/RecaptchaSpamDefense.Web.csproj" />
-  <Project Path="RecaptchaSpamDefense.Web.IntegrationTests/RecaptchaSpamDefense.Web.IntegrationTests.csproj" />
+  <Folder Name="/Demo/">
+    <Project Path="Demo/RecaptchaSpamDefense.Web/RecaptchaSpamDefense.Web.csproj" Id="3b899ce1-913b-440b-bbbe-c56741fbf900" />
+  </Folder>
+
+  <Folder Name="/Package/">
+    <Project Path="Package/RecaptchaSpamDefense.Core/RecaptchaSpamDefense.Core.csproj" />
+  </Folder>
+
+  <Folder Name="/Tests/">
+    <Project Path="Tests/RecaptchaSpamDefense.Core.Tests/RecaptchaSpamDefense.Core.Tests.csproj" />
+  </Folder>
 </Solution>

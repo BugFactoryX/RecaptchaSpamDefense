@@ -6,6 +6,7 @@ public static class ServiceCollectionExtensions
   {
     services.AddSingleton<IValidateOptions<RecaptchaOptions>, RecaptchaOptionsValidator>();
     services.AddSingleton<IValidateOptions<SpamDefenseOptions>, SpamDefenseOptionsValidator>();
+    services.AddSingleton<IRateLimitStore, InMemoryRateLimitStore>();
 
     services.AddOptions<RecaptchaOptions>()
       .Bind(configuration.GetSection(RecaptchaOptions.SectionName))

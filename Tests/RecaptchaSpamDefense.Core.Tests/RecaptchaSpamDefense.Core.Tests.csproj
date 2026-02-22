@@ -15,16 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\RecaptchaSpamDefense.Web\RecaptchaSpamDefense.Web.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
     <Using Include="Xunit" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Folder Include="Fakes\" />
-    <Folder Include="Factory\" />
   </ItemGroup>
 
 </Project>
