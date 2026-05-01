@@ -3,9 +3,9 @@
 public sealed class RecaptchaVerifier : IRecaptchaVerifier
 {
   private readonly GoogleRecaptchaClient _client;
-  private readonly RecaptchaOptions _options;
+  private readonly RecaptchaSettings _options;
 
-  public RecaptchaVerifier(GoogleRecaptchaClient client, IOptions<RecaptchaOptions> options)
+  public RecaptchaVerifier(GoogleRecaptchaClient client, IOptions<RecaptchaSettings> options)
   {
     _client = client ?? throw new ArgumentNullException(nameof(client));
     _options = options?.Value ?? throw new ArgumentNullException(nameof(options));

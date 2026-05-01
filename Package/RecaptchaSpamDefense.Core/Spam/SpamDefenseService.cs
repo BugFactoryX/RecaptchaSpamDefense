@@ -3,7 +3,7 @@
 public class SpamDefenseService(IRateLimitStore _rateLimitStore,
     IRecaptchaVerifier _recaptchaVerifier,
     IOptions<SpamDefenseOptions> _spamOptions,
-    IOptions<RecaptchaOptions> _recaptchaOptions) : ISpamDefenseService
+    IOptions<RecaptchaSettings> _recaptchaOptions) : ISpamDefenseService
 {
   public async Task<SpamDefenseResult> EvaluateAsync(SpamDefenseRequest request,
     CancellationToken cancellationToken = default)
@@ -60,7 +60,7 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
       Token: token,
       RemoteIp: ip,
       Version: version,
-      Action: version == RecaptchaVersion.V3 ? recaptchaOptions.ExpectedAction : null);
+      Action: version == RecaptchaVersion.V3 ? recaptchaOptions.Validations.ExpectedAction : null);
 
     var recaptchaResult = await _recaptchaVerifier.VerifyAsync(recaptchaRequest, cancellationToken);
 
