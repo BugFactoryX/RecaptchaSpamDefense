@@ -1,7 +1,10 @@
+using RecaptchaSpamDefense.Core.Composition;
+
 var builder = WebApplication.CreateBuilder(args);
 
 
 builder.Services.AddControllersWithViews();
+builder.Services.AddRecaptcha(builder.Configuration);
 
 var app = builder.Build();
 

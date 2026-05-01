@@ -52,9 +52,9 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
         ErrorCodes: errorCodes);
     }
 
-    if (_options.ValidateHostname)
+    if (_options.Validations.ValidateHostname)
     {
-      var expected = (_options.ExpectedHostname ?? string.Empty).Trim();
+      var expected = (_options.Validations.ExpectedHostname ?? string.Empty).Trim();
       var actual = (verifyResponse.Hostname ?? string.Empty).Trim();
 
       if (!string.IsNullOrWhiteSpace(expected) &&
@@ -73,7 +73,7 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
       }
 
       var score = verifyResponse.Score ?? 0.0;
-      if (score < _options.ScoreThreshold)
+      if (score < _options.Validations.ScoreThreshold)
       {
         return new RecaptchaVerificationResult(
           IsSuccess: false,
@@ -96,8 +96,8 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
   {
     return version switch
     {
-      RecaptchaVersion.V2 => _options.SecretKeyV2,
-      RecaptchaVersion.V3 => _options.SecretKeyV3,
+      RecaptchaVersion.V2 => _options.Keys.SecretKey,
+      RecaptchaVersion.V3 => _options.Keys.SecretKey,
       _ => string.Empty
     };
   }

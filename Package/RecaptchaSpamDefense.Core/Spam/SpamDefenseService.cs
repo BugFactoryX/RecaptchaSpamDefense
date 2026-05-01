@@ -54,7 +54,7 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
         Decision: SpamDecision.Allow("Request accepted."));
     }
 
-    var version = ParseVersion(_recaptchaOptions.Value.Version);
+    var version = ParseVersion(recaptchaOptions.Version);
 
     var recaptchaRequest = new RecaptchaVerificationRequest(
       Token: token,
@@ -74,7 +74,7 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
     if (version == RecaptchaVersion.V3)
     {
       if (recaptchaResult.Action is not null &&
-          !string.Equals(recaptchaResult.Action, recaptchaOptions.ExpectedAction, StringComparison.Ordinal))
+          !string.Equals(recaptchaResult.Action, recaptchaOptions.Validations.ExpectedAction, StringComparison.Ordinal))
       {
         return new SpamDefenseResult(
           Decision: SpamDecision.Block(SpamReason.RecaptchaActionMismatch, "reCAPTCHA action mismatch."),
@@ -82,7 +82,7 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
       }
 
       var score = recaptchaResult.Score ?? 0.0;
-      if (score < recaptchaOptions.ScoreThreshold)
+      if (score < recaptchaOptions.Validations.ScoreThreshold)
       {
         return new SpamDefenseResult(
           Decision: SpamDecision.Block(SpamReason.RecaptchaLowScore, "Suspicious traffic detected."),
