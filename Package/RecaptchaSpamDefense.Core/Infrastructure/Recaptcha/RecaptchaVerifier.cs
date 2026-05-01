@@ -3,12 +3,12 @@
 public sealed class RecaptchaVerifier : IRecaptchaVerifier
 {
   private readonly GoogleRecaptchaClient _client;
-  private readonly RecaptchaSettings _options;
+  private readonly IOptionsMonitor<RecaptchaSettings> _optionsMonitor;
 
-  public RecaptchaVerifier(GoogleRecaptchaClient client, IOptions<RecaptchaSettings> options)
+  public RecaptchaVerifier(GoogleRecaptchaClient client, IOptionsMonitor<RecaptchaSettings> optionsMonitor)
   {
     _client = client ?? throw new ArgumentNullException(nameof(client));
-    _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+    _optionsMonitor = optionsMonitor ?? throw new ArgumentNullException(nameof(optionsMonitor));
   }
 
   public async Task<RecaptchaVerificationResult> VerifyAsync(
@@ -52,6 +52,7 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
         ErrorCodes: errorCodes);
     }
 
+    var options = GetSettings(request.Version);
     if (_options.Validations.ValidateHostname)
     {
       var expected = (_options.Validations.ExpectedHostname ?? string.Empty).Trim();
@@ -92,13 +93,21 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
       ErrorCodes: Array.Empty<string>());
   }
 
+  private RecaptchaSettings GetSettings(RecaptchaVersion version)
+  {
+    var optionName = version switch
+    {
+      RecaptchaVersion.V2 => RecaptchaSettings.Named.V2,
+      RecaptchaVersion.V3 => RecaptchaSettings.Named.V3,
+      _ => RecaptchaSettings.Named.Default
+    };
+
+    return _optionsMonitor.Get(optionName);
+  }
+
   private string GetSecret(RecaptchaVersion version)
   {
-    return version switch
-    {
-      RecaptchaVersion.V2 => _options.Keys.SecretKey,
-      RecaptchaVersion.V3 => _options.Keys.SecretKey,
-      _ => string.Empty
-    };
+    var settings = GetSettings(version);
+    return settings.Keys.SecretKey;
   }
 }

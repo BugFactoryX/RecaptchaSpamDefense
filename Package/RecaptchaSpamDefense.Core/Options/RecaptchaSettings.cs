@@ -10,8 +10,8 @@ public sealed class RecaptchaSettings
   public static class Named
   {
     public const string Default = "Default";
-    public const string V1 = "V1";
     public const string V2 = "V2";
+    public const string V3 = "V3";
   }
 
   public sealed class KeySettings
