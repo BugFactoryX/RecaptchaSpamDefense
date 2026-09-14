@@ -1,5 +1,3 @@
-using RecaptchaSpamDefense.Core.Composition;
-
 var builder = WebApplication.CreateBuilder(args);
 
 

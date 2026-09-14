@@ -54,7 +54,7 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
         Decision: SpamDecision.Allow("Request accepted."));
     }
 
-    var version = ParseVersion(recaptchaOptions.Version);
+    var version = ParseVersion(recaptchaOptions.VersionName);
 
     var recaptchaRequest = new RecaptchaVerificationRequest(
       Token: token,

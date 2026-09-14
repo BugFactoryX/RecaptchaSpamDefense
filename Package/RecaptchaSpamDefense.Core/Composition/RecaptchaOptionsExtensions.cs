@@ -13,10 +13,10 @@ internal static class RecaptchaOptionsExtensions
 
     services.Configure<RecaptchaSettings>(RecaptchaSettings.Named.Default,
         configuration.GetSection($"{RecaptchaSettings.SectionName}:{RecaptchaSettings.Named.Default}"));
-    services.Configure<RecaptchaSettings>(RecaptchaSettings.Named.V1,
-        configuration.GetSection($"{RecaptchaSettings.SectionName}:{RecaptchaSettings.Named.V1}"));
     services.Configure<RecaptchaSettings>(RecaptchaSettings.Named.V2,
         configuration.GetSection($"{RecaptchaSettings.SectionName}:{RecaptchaSettings.Named.V2}"));
+    services.Configure<RecaptchaSettings>(RecaptchaSettings.Named.V3,
+      configuration.GetSection($"{RecaptchaSettings.SectionName}:{RecaptchaSettings.Named.V3}"));
 
     services.PostConfigureAll<RecaptchaSettings>(settings =>
     {

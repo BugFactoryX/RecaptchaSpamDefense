@@ -1,4 +1,6 @@
-﻿namespace RecaptchaSpamDefense.Core.Composition;
+﻿using RecaptchaSpamDefense.Core.Spam;
+
+namespace RecaptchaSpamDefense.Core.Composition;
 
 public static class ServiceCollectionExtensions
 {
@@ -17,6 +19,7 @@ public static class ServiceCollectionExtensions
     });
 
     services.AddSingleton<IRecaptchaVerifier, RecaptchaVerifier>();
+    services.AddSingleton<ISpamDefenseService, SpamDefenseService>();
 
     return services;
   }

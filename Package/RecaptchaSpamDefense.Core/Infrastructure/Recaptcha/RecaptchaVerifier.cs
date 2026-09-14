@@ -53,9 +53,9 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
     }
 
     var options = GetSettings(request.Version);
-    if (_options.Validations.ValidateHostname)
+    if (options.Validations.ValidateHostname)
     {
-      var expected = (_options.Validations.ExpectedHostname ?? string.Empty).Trim();
+      var expected = (options.Validations.ExpectedHostname ?? string.Empty).Trim();
       var actual = (verifyResponse.Hostname ?? string.Empty).Trim();
 
       if (!string.IsNullOrWhiteSpace(expected) &&
@@ -74,7 +74,7 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
       }
 
       var score = verifyResponse.Score ?? 0.0;
-      if (score < _options.Validations.ScoreThreshold)
+      if (score < options.Validations.ScoreThreshold)
       {
         return new RecaptchaVerificationResult(
           IsSuccess: false,
