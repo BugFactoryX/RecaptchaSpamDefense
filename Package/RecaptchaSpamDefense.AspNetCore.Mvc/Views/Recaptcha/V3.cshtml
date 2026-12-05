@@ -1,0 +1,21 @@
+@model RecaptchaDemoModel
+@{
+    ViewData["Title"] = "reCAPTCHA V3 Demo";
+}
+<a class="back-link" asp-controller="Home" asp-action="Index">← All demos</a>
+<header class="page-intro">
+    <span class="eyebrow">INVISIBLE VERIFICATION</span>
+    <h1>reCAPTCHA V3 Demo</h1>
+    <p>No checkbox needed. When you submit, reCAPTCHA generates a fresh token. Spam defense checks the submission and rate limit, then verifies its V3 action, score and configured hostname policy.</p>
+</header>
+<section class="form-panel">
+    <form asp-controller="Recaptcha" asp-action="V3" method="post">
+        <partial name="_DemoFields" model="Model" />
+        <recaptcha version="V3" />
+        <span asp-validation-for="RecaptchaToken" class="validation-message"></span>
+        <button class="button" type="submit">Verify &amp; submit</button>
+    </form>
+</section>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

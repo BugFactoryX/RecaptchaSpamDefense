@@ -3,6 +3,7 @@
 public sealed class RecaptchaSettings
 {
   public const string SectionName = "RecaptchaSettings";
+  public bool Enabled { get; set; } = true;
   public string VersionName { get; set; } = string.Empty;
   public KeySettings Keys { get; set; } = new();
   public ValidationOptions Validations { get; set; } = new();
@@ -24,7 +25,7 @@ public sealed class RecaptchaSettings
   public class ValidationOptions
   {
     public const string SectionName = "Validations";
-    public double ScoreThreshold { get; set; }
+    public double ScoreThreshold { get; set; } = 0.5;
     public string ExpectedAction { get; set; } = string.Empty;
     public bool ValidateHostname { get; set; }
     public string? ExpectedHostname { get; set; }

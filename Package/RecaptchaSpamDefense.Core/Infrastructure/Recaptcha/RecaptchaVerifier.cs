@@ -3,12 +3,12 @@
 public sealed class RecaptchaVerifier : IRecaptchaVerifier
 {
   private readonly GoogleRecaptchaClient _client;
-  private readonly IOptionsMonitor<RecaptchaSettings> _optionsMonitor;
+  private readonly RecaptchaSettingsProvider _settings;
 
-  public RecaptchaVerifier(GoogleRecaptchaClient client, IOptionsMonitor<RecaptchaSettings> optionsMonitor)
+  public RecaptchaVerifier(GoogleRecaptchaClient client, RecaptchaSettingsProvider settings)
   {
     _client = client ?? throw new ArgumentNullException(nameof(client));
-    _optionsMonitor = optionsMonitor ?? throw new ArgumentNullException(nameof(optionsMonitor));
+    _settings = settings ?? throw new ArgumentNullException(nameof(settings));
   }
 
   public async Task<RecaptchaVerificationResult> VerifyAsync(
@@ -18,13 +18,15 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
     if (request is null)
       throw new ArgumentNullException(nameof(request));
 
+    var version = _settings.ResolveVersion(request.Version);
+    var options = _settings.GetSettings(version);
     var token = (request.Token ?? string.Empty).Trim();
     if (string.IsNullOrWhiteSpace(token))
     {
       return RecaptchaVerificationResult.Failure("missing-input-response");
     }
 
-    var secret = GetSecret(request.Version);
+    var secret = options.Keys.SecretKey;
     if (string.IsNullOrWhiteSpace(secret))
     {
       return RecaptchaVerificationResult.Failure("missing-input-secret");
@@ -34,6 +36,10 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
     try
     {
       verifyResponse = await _client.VerifyAsync(secret, token, request.RemoteIp, cancellationToken);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+      throw;
     }
     catch
     {
@@ -52,7 +58,6 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
         ErrorCodes: errorCodes);
     }
 
-    var options = GetSettings(request.Version);
     if (options.Validations.ValidateHostname)
     {
       var expected = (options.Validations.ExpectedHostname ?? string.Empty).Trim();
@@ -65,16 +70,17 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
       }
     }
 
-    if (request.Version == RecaptchaVersion.V3)
+    if (version == RecaptchaVersion.V3)
     {
-      if (!string.IsNullOrWhiteSpace(request.Action) &&
-          !string.Equals(request.Action, verifyResponse.Action, StringComparison.Ordinal))
+      var expectedAction = string.IsNullOrWhiteSpace(request.Action)
+        ? options.Validations.ExpectedAction : request.Action;
+      if (!string.Equals(expectedAction, verifyResponse.Action, StringComparison.Ordinal))
       {
         return RecaptchaVerificationResult.Failure("action-mismatch");
       }
 
-      var score = verifyResponse.Score ?? 0.0;
-      if (score < options.Validations.ScoreThreshold)
+      var score = verifyResponse.Score;
+      if (score is null || !double.IsFinite(score.Value) || score < options.Validations.ScoreThreshold)
       {
         return new RecaptchaVerificationResult(
           IsSuccess: false,
@@ -93,21 +99,4 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
       ErrorCodes: Array.Empty<string>());
   }
 
-  private RecaptchaSettings GetSettings(RecaptchaVersion version)
-  {
-    var optionName = version switch
-    {
-      RecaptchaVersion.V2 => RecaptchaSettings.Named.V2,
-      RecaptchaVersion.V3 => RecaptchaSettings.Named.V3,
-      _ => RecaptchaSettings.Named.Default
-    };
-
-    return _optionsMonitor.Get(optionName);
-  }
-
-  private string GetSecret(RecaptchaVersion version)
-  {
-    var settings = GetSettings(version);
-    return settings.Keys.SecretKey;
-  }
 }

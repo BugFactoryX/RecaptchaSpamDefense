@@ -1,0 +1,36 @@
+@model RecaptchaDemoModel
+@if (Model.Evaluation is { } result)
+{
+    <div class="result @(result.Decision.IsAllowed ? "result-success" : "result-error")" role="status">
+        <h2>@(result.Decision.IsAllowed ? "Verification succeeded" : result.Recaptcha is not null ? "Verification failed" : "Submission blocked")</h2>
+        <p>@result.Decision.Message</p>
+        <p>This application does not store or send your message.</p>
+        <dl>
+            <dt>Allowed</dt><dd>@result.Decision.IsAllowed</dd>
+            <dt>Reason</dt><dd>@result.Decision.Reason</dd>
+            @if (result.Decision.RetryAfterSeconds is not null) { <dt>Retry in</dt><dd>@result.Decision.RetryAfterSeconds seconds</dd> }
+            @if (result.Recaptcha?.Score is not null) { <dt>Score</dt><dd>@result.Recaptcha.Score</dd> }
+            @if (result.Recaptcha?.Action is not null) { <dt>Action</dt><dd>@result.Recaptcha.Action</dd> }
+        </dl>
+    </div>
+}
+<div asp-validation-summary="All" class="validation-message" role="alert"></div>
+<div class="honeypot" aria-hidden="true">
+    <label asp-for="Honeypot">Leave this field empty</label>
+    <input asp-for="Honeypot" autocomplete="off" tabindex="-1" />
+</div>
+<div class="field">
+    <label asp-for="Name"></label>
+    <input asp-for="Name" autocomplete="name" required maxlength="100" />
+    <span asp-validation-for="Name" class="validation-message"></span>
+</div>
+<div class="field">
+    <label asp-for="Email"></label>
+    <input asp-for="Email" type="email" autocomplete="email" required maxlength="254" />
+    <span asp-validation-for="Email" class="validation-message"></span>
+</div>
+<div class="field">
+    <label asp-for="Message"></label>
+    <textarea asp-for="Message" rows="4" required minlength="5" maxlength="2000"></textarea>
+    <span asp-validation-for="Message" class="validation-message"></span>
+</div>

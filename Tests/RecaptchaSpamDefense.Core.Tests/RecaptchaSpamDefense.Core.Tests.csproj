@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <ProjectReference Include="../../Package/RecaptchaSpamDefense.Core/RecaptchaSpamDefense.Core.csproj" />
   </ItemGroup>
 
 </Project>

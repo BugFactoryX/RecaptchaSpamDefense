@@ -6,6 +6,11 @@ public static class ServiceCollectionExtensions
 {
   public static IServiceCollection AddRecaptcha(this IServiceCollection services, IConfiguration configuration)
   {
+    ArgumentNullException.ThrowIfNull(services);
+    ArgumentNullException.ThrowIfNull(configuration);
+    if (services.Any(descriptor => descriptor.ServiceType == typeof(RegistrationMarker)))
+      return services;
+    services.AddSingleton(new RegistrationMarker());
 
     services.AddSingleton<IRateLimitStore, InMemoryRateLimitStore>();
 
@@ -18,9 +23,11 @@ public static class ServiceCollectionExtensions
       client.Timeout = TimeSpan.FromSeconds(10);
     });
 
-    services.AddSingleton<IRecaptchaVerifier, RecaptchaVerifier>();
-    services.AddSingleton<ISpamDefenseService, SpamDefenseService>();
+    services.AddTransient<IRecaptchaVerifier, RecaptchaVerifier>();
+    services.AddTransient<ISpamDefenseService, SpamDefenseService>();
 
     return services;
   }
+
+  private sealed class RegistrationMarker { }
 }

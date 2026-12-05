@@ -4,42 +4,35 @@ internal sealed class RecaptchaOptionsValidator : IValidateOptions<RecaptchaSett
 {
   public ValidateOptionsResult Validate(string? name, RecaptchaSettings options)
   {
-    if (options is null)
-      return ValidateOptionsResult.Fail("Recaptcha settings are missing.");
-
-    if (options.Validations.ScoreThreshold < 0.0 || options.Validations.ScoreThreshold > 1.0)
-      return ValidateOptionsResult.Fail("Recaptcha.Validations.ScoreThreshold must be between 0.0 and 1.0.");
-
-    var version = (options.VersionName ?? string.Empty).Trim();
-
-    if (version.Equals(RecaptchaVersion.V2.ToString(), StringComparison.OrdinalIgnoreCase))
-    {
-      if (string.IsNullOrWhiteSpace(options.Keys.SiteKey))
-        return ValidateOptionsResult.Fail("Recaptcha.Keys.SiteKey is required when Recaptcha.VersionName is V2.");
-
-      if (string.IsNullOrWhiteSpace(options.Keys.SecretKey))
-        return ValidateOptionsResult.Fail("Recaptcha.Keys.SecretKey is required when Recaptcha.VersionName is V2.");
-
+    if (name is not (RecaptchaSettings.Named.V2 or RecaptchaSettings.Named.V3))
+      return ValidateOptionsResult.Skip;
+    if (!options.Enabled)
       return ValidateOptionsResult.Success;
-    }
 
-    if (version.Equals(RecaptchaVersion.V3.ToString(), StringComparison.OrdinalIgnoreCase))
+    var errors = new List<string>();
+    var path = $"RecaptchaSettings:{name}";
+    if (!string.Equals(options.VersionName, name, StringComparison.OrdinalIgnoreCase))
+      errors.Add($"{path}:VersionName must match the named version {name}.");
+    if (string.IsNullOrWhiteSpace(options.Keys?.SiteKey))
+      errors.Add($"{path}:Keys:SiteKey is required.");
+    if (string.IsNullOrWhiteSpace(options.Keys?.SecretKey))
+      errors.Add($"{path}:Keys:SecretKey is required.");
+    if (options.Validations is null)
+      errors.Add($"{path}:Validations is required.");
+    else
     {
-      if (string.IsNullOrWhiteSpace(options.Keys.SiteKey))
-        return ValidateOptionsResult.Fail("Recaptcha.Keys.SiteKey is required when Recaptcha.VersionName is V3.");
-
-      if (string.IsNullOrWhiteSpace(options.Keys.SecretKey))
-        return ValidateOptionsResult.Fail("Recaptcha.Keys.SecretKey is required when Recaptcha.VersionName is V3.");
-
-      if (string.IsNullOrWhiteSpace(options.Validations.ExpectedAction))
-        return ValidateOptionsResult.Fail("Recaptcha.Validations.ExpectedAction is required when Recaptcha.VersionName is V3.");
-
       if (options.Validations.ValidateHostname && string.IsNullOrWhiteSpace(options.Validations.ExpectedHostname))
-        return ValidateOptionsResult.Fail("Recaptcha.Validations.ExpectedHostname must be set when Recaptcha.Validations.ValidateHostname is true.");
-
-      return ValidateOptionsResult.Success;
+        errors.Add($"{path}:Validations:ExpectedHostname is required when hostname validation is enabled.");
+      if (name == RecaptchaSettings.Named.V3)
+      {
+        var score = options.Validations.ScoreThreshold;
+        if (!double.IsFinite(score) || score < 0 || score > 1)
+          errors.Add($"{path}:Validations:ScoreThreshold must be between 0 and 1.");
+        var action = options.Validations.ExpectedAction;
+        if (string.IsNullOrWhiteSpace(action) || action.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_' && c != '/'))
+          errors.Add($"{path}:Validations:ExpectedAction must contain only letters, numbers, underscores or slashes.");
+      }
     }
-
-    return ValidateOptionsResult.Fail("Recaptcha.VersionName must be either 'V2' or 'V3'.");
+    return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
   }
 }

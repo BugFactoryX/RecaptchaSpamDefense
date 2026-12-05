@@ -1,13 +1,11 @@
 <Solution>
-  <Folder Name="/Demo/">
-    <Project Path="Demo/RecaptchaSpamDefense.Web/RecaptchaSpamDefense.Web.csproj" Id="3b899ce1-913b-440b-bbbe-c56741fbf900" />
-  </Folder>
-
   <Folder Name="/Package/">
+    <Project Path="Package/RecaptchaSpamDefense.AspNetCore.Mvc/RecaptchaSpamDefense.AspNetCore.Mvc.csproj" />
     <Project Path="Package/RecaptchaSpamDefense.Core/RecaptchaSpamDefense.Core.csproj" />
   </Folder>
 
   <Folder Name="/Tests/">
+    <Project Path="Tests/RecaptchaSpamDefense.AspNetCore.Mvc.Tests/RecaptchaSpamDefense.AspNetCore.Mvc.Tests.csproj" />
     <Project Path="Tests/RecaptchaSpamDefense.Core.Tests/RecaptchaSpamDefense.Core.Tests.csproj" />
   </Folder>
 </Solution>

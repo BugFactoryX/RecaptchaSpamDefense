@@ -3,4 +3,9 @@
 public sealed record SpamDefenseRequest(string? Email,
   string? RemoteIp,
   string? Honeypot,
-  string? RecaptchaToken);
+  string? RecaptchaToken)
+{
+  /// <summary>Chosen by the server endpoint, never bound from an untrusted form.</summary>
+  public RecaptchaVersion Version { get; init; } = RecaptchaVersion.Default;
+  public string? Action { get; init; }
+}

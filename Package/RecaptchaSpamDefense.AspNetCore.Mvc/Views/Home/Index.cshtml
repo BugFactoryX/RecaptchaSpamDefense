@@ -1,0 +1,27 @@
+@{
+    ViewData["Title"] = "reCAPTCHA for ASP.NET Core";
+}
+
+<section class="hero">
+    <span class="eyebrow">ASP.NET CORE · V2 + V3</span>
+    <h1>Let people in.<br /><span>Keep spam out.</span></h1>
+    <p>RecaptchaSpamDefense connects your MVC forms to Google reCAPTCHA. Explore a visible challenge or invisible verification—both running in this application.</p>
+</section>
+<section class="demo-grid" aria-label="Choose a reCAPTCHA demo">
+    <article class="demo-card">
+        <span class="version-label">V2</span>
+        <h2>reCAPTCHA V2</h2>
+        <p>A familiar checkbox with a challenge when needed. Try the complete form and see the server's verification result.</p>
+        <a class="button" asp-controller="Recaptcha" asp-action="V2">Open V2 Demo <span aria-hidden="true">→</span></a>
+    </article>
+    <article class="demo-card">
+        <span class="version-label version-v3">V3</span>
+        <h2>reCAPTCHA V3</h2>
+        <p>An invisible check when you submit. The server evaluates the action and score without asking you to tick a box.</p>
+        <a class="button" asp-controller="Recaptcha" asp-action="V3">Open V3 Demo <span aria-hidden="true">→</span></a>
+    </article>
+</section>
+<section class="default-note">
+    <h2>Two versions. One default.</h2>
+    <p>Use <code>&lt;recaptcha /&gt;</code> to select <code>RecaptchaSettings:DefaultVersion</code>. These demos explicitly select <code>V2</code> and <code>V3</code>, so changing the default does not change their behavior.</p>
+</section>

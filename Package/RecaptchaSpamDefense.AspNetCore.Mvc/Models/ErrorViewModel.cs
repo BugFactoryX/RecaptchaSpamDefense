@@ -1,4 +1,4 @@
-namespace RecaptchaSpamDefense.Web.Models
+namespace RecaptchaSpamDefense.AspNetCore.Mvc.Models
 {
   public class ErrorViewModel
   {

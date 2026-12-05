@@ -2,13 +2,12 @@
 
 public class SpamDefenseService(IRateLimitStore _rateLimitStore,
     IRecaptchaVerifier _recaptchaVerifier,
-    IOptions<SpamDefenseOptions> _spamOptions,
-    IOptions<RecaptchaSettings> _recaptchaOptions) : ISpamDefenseService
+    IOptions<SpamDefenseOptions> _spamOptions) : ISpamDefenseService
 {
   public async Task<SpamDefenseResult> EvaluateAsync(SpamDefenseRequest request,
     CancellationToken cancellationToken = default)
   {
-    var recaptchaOptions = _recaptchaOptions.Value;
+    ArgumentNullException.ThrowIfNull(request);
     var spamOptions = _spamOptions.Value;
 
     var ip = (request.RemoteIp ?? string.Empty).Trim();
@@ -54,40 +53,19 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
         Decision: SpamDecision.Allow("Request accepted."));
     }
 
-    var version = ParseVersion(recaptchaOptions.VersionName);
-
     var recaptchaRequest = new RecaptchaVerificationRequest(
       Token: token,
       RemoteIp: ip,
-      Version: version,
-      Action: version == RecaptchaVersion.V3 ? recaptchaOptions.Validations.ExpectedAction : null);
+      Version: request.Version,
+      Action: request.Action);
 
     var recaptchaResult = await _recaptchaVerifier.VerifyAsync(recaptchaRequest, cancellationToken);
 
     if (!recaptchaResult.IsSuccess)
     {
       return new SpamDefenseResult(
-        Decision: SpamDecision.Block(SpamReason.RecaptchaVerifyFailed, "reCAPTCHA verification failed."),
+        Decision: SpamDecision.Block(GetFailureReason(recaptchaResult), "reCAPTCHA verification failed."),
         Recaptcha: recaptchaResult);
-    }
-
-    if (version == RecaptchaVersion.V3)
-    {
-      if (recaptchaResult.Action is not null &&
-          !string.Equals(recaptchaResult.Action, recaptchaOptions.Validations.ExpectedAction, StringComparison.Ordinal))
-      {
-        return new SpamDefenseResult(
-          Decision: SpamDecision.Block(SpamReason.RecaptchaActionMismatch, "reCAPTCHA action mismatch."),
-          Recaptcha: recaptchaResult);
-      }
-
-      var score = recaptchaResult.Score ?? 0.0;
-      if (score < recaptchaOptions.Validations.ScoreThreshold)
-      {
-        return new SpamDefenseResult(
-          Decision: SpamDecision.Block(SpamReason.RecaptchaLowScore, "Suspicious traffic detected."),
-          Recaptcha: recaptchaResult);
-      }
     }
 
     return new SpamDefenseResult(
@@ -103,11 +81,12 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
     return $"contact:{ip}:{email.ToLowerInvariant()}";
   }
 
-  private static RecaptchaVersion ParseVersion(string? value)
+  private static SpamReason GetFailureReason(RecaptchaVerificationResult result)
   {
-    if (string.Equals(value, "V2", StringComparison.OrdinalIgnoreCase))
-      return RecaptchaVersion.V2;
-
-    return RecaptchaVersion.V3;
+    if (result.ErrorCodes?.Contains("action-mismatch") == true)
+      return SpamReason.RecaptchaActionMismatch;
+    if (result.ErrorCodes?.Contains("low-score") == true)
+      return SpamReason.RecaptchaLowScore;
+    return SpamReason.RecaptchaVerifyFailed;
   }
 }

@@ -1,8 +1,9 @@
+using RecaptchaSpamDefense.AspNetCore.Mvc.Composition;
+
 var builder = WebApplication.CreateBuilder(args);
 
 
-builder.Services.AddControllersWithViews();
-builder.Services.AddRecaptcha(builder.Configuration);
+builder.Services.AddRecaptchaSpamDefenseMvc(builder.Configuration);
 
 var app = builder.Build();
 
@@ -28,3 +29,5 @@ app.MapControllerRoute(
 
 
 app.Run();
+
+public partial class Program { }

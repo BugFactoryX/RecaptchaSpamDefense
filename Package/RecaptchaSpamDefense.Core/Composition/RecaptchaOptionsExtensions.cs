@@ -6,50 +6,47 @@ internal static class RecaptchaOptionsExtensions
   {
     services.AddSingleton<IValidateOptions<SpamDefenseOptions>, SpamDefenseOptionsValidator>();
     services.AddSingleton<IValidateOptions<RecaptchaSettings>, RecaptchaOptionsValidator>();
-
     services.AddOptions<SpamDefenseOptions>()
-        .Bind(configuration.GetSection(SpamDefenseOptions.SectionName))
-        .ValidateOnStart();
+      .Bind(configuration.GetSection(SpamDefenseOptions.SectionName)).ValidateOnStart();
 
-    services.Configure<RecaptchaSettings>(RecaptchaSettings.Named.Default,
-        configuration.GetSection($"{RecaptchaSettings.SectionName}:{RecaptchaSettings.Named.Default}"));
-    services.Configure<RecaptchaSettings>(RecaptchaSettings.Named.V2,
-        configuration.GetSection($"{RecaptchaSettings.SectionName}:{RecaptchaSettings.Named.V2}"));
-    services.Configure<RecaptchaSettings>(RecaptchaSettings.Named.V3,
-      configuration.GetSection($"{RecaptchaSettings.SectionName}:{RecaptchaSettings.Named.V3}"));
-
-    services.PostConfigureAll<RecaptchaSettings>(settings =>
-    {
-      var defaultSettings = new RecaptchaSettings();
-      configuration.GetSection($"{RecaptchaSettings.SectionName}:{RecaptchaSettings.Named.Default}")
-          .Bind(defaultSettings);
-
-      if (string.IsNullOrWhiteSpace(settings.Keys.SiteKey))
-        settings.Keys.SiteKey = defaultSettings.Keys.SiteKey;
-      if (string.IsNullOrWhiteSpace(settings.Keys.SecretKey))
-        settings.Keys.SecretKey = defaultSettings.Keys.SecretKey;
-      if (settings.Validations == null)
-        settings.Validations = defaultSettings.Validations;
-      else if (defaultSettings.Validations != null)
+    var root = configuration.GetSection(RecaptchaSettings.SectionName);
+    var legacy = root.GetSection(RecaptchaSettings.Named.Default);
+    services.AddOptions<RecaptchaDefaults>()
+      .Configure(options =>
       {
-        settings.Validations = new RecaptchaSettings.ValidationOptions
-        {
-          ScoreThreshold = settings.Validations.ScoreThreshold == 0
-                ? defaultSettings.Validations.ScoreThreshold
-                : settings.Validations.ScoreThreshold,
-          ExpectedAction = string.IsNullOrWhiteSpace(settings.Validations.ExpectedAction)
-                ? defaultSettings.Validations.ExpectedAction
-                : settings.Validations.ExpectedAction,
-          ValidateHostname = settings.Validations.ValidateHostname,
-          ExpectedHostname = string.IsNullOrWhiteSpace(settings.Validations.ExpectedHostname)
-                ? defaultSettings.Validations.ExpectedHostname
-                : settings.Validations.ExpectedHostname
-        };
-      }
-      if (string.IsNullOrWhiteSpace(settings.VersionName))
-        settings.VersionName = defaultSettings.VersionName;
-    });
+        if (Enum.TryParse<RecaptchaVersion>(legacy["VersionName"], true, out var version))
+          options.DefaultVersion = version;
+      })
+      .Bind(root)
+      .Validate(options => options.DefaultVersion is RecaptchaVersion.V2 or RecaptchaVersion.V3,
+        "RecaptchaSettings:DefaultVersion must be V2 or V3.")
+      .Validate<IOptionsMonitor<RecaptchaSettings>>((options, monitor) =>
+        options.DefaultVersion is RecaptchaVersion.V2 or RecaptchaVersion.V3 &&
+        monitor.Get(options.DefaultVersion.ToString()).Enabled,
+        "RecaptchaSettings:DefaultVersion must select a configured, enabled version.")
+      .ValidateOnStart();
 
+    foreach (var version in new[] { RecaptchaVersion.V2, RecaptchaVersion.V3 })
+    {
+      var name = version.ToString();
+      var section = root.GetSection(name);
+      services.AddOptions<RecaptchaSettings>(name)
+        .Configure(options =>
+        {
+          // Bind inherited values first so explicit false and zero remain meaningful.
+          legacy.GetSection("Validations").Bind(options.Validations);
+          var legacyMatches = string.Equals(legacy["VersionName"], name, StringComparison.OrdinalIgnoreCase);
+          // A version must never inherit another version's keys.
+          if (legacyMatches)
+            legacy.GetSection("Keys").Bind(options.Keys);
+          options.Enabled = section.Exists() || legacyMatches;
+          options.VersionName = name;
+        })
+        .Bind(section)
+        .ValidateOnStart();
+    }
+
+    services.AddSingleton<RecaptchaSettingsProvider>();
     return services;
   }
 }
