@@ -37,11 +37,17 @@ public sealed class RecaptchaTests
     var services = new ServiceCollection();
     services.AddRecaptcha(new ConfigurationBuilder().AddInMemoryCollection(config).Build());
     if (google is not null)
+    {
       services.AddHttpClient<GoogleRecaptchaClient>().ConfigurePrimaryHttpMessageHandler(() => google);
+    }
     if (rateLimitStore is not null)
+    {
       services.AddSingleton<IRateLimitStore>(rateLimitStore);
+    }
     if (logger is not null)
+    {
       services.AddSingleton<ILogger<RecaptchaVerifier>>(logger);
+    }
     return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
   }
 
@@ -52,6 +58,27 @@ public sealed class RecaptchaTests
     config["SpamDefense:MaxAttempts"] = "1";
     config["SpamDefense:RequireRecaptchaToken"] = "false";
     return config;
+  }
+
+  [Theory]
+  [InlineData(RecaptchaVersion.V2, RecaptchaVersion.V3, "v2-secret")]
+  [InlineData(RecaptchaVersion.V3, RecaptchaVersion.V2, "v3-secret")]
+  public async Task SingleEnabledVersionUsesItsOwnKeyForTheDefaultRequest(
+    RecaptchaVersion enabled, RecaptchaVersion disabled, string expectedSecret)
+  {
+    var config = Configuration(enabled.ToString());
+    config[$"RecaptchaSettings:{disabled}:Enabled"] = "false";
+    using var google = new FakeGoogle("""{"success":true,"score":0.9,"action":"contact_submit"}""");
+    using var services = Build(config, google);
+    var verifier = services.GetRequiredService<IRecaptchaVerifier>();
+
+    var result = await verifier.VerifyAsync(new("test-token", null));
+
+    Assert.True(result.IsSuccess);
+    Assert.Equal($"secret={expectedSecret}&response=test-token", google.Form);
+    await Assert.ThrowsAsync<OptionsValidationException>(() =>
+      verifier.VerifyAsync(new("test-token", null, disabled)));
+    Assert.Equal(1, google.Calls);
   }
 
   [Theory]
@@ -78,8 +105,17 @@ public sealed class RecaptchaTests
   {
     var config = Configuration();
     if (missing)
-      foreach (var key in config.Keys.Where(k => k.StartsWith("RecaptchaSettings:V2:")).ToArray()) config.Remove(key);
-    else config["RecaptchaSettings:V2:Enabled"] = "false";
+    {
+      foreach (var key in config.Keys.Where(k => k.StartsWith("RecaptchaSettings:V2:")).ToArray())
+      {
+        config.Remove(key);
+      }
+    }
+    else
+    {
+      config["RecaptchaSettings:V2:Enabled"] = "false";
+    }
+
     using var services = Build(config);
     var error = Assert.Throws<OptionsValidationException>(() =>
       services.GetRequiredService<RecaptchaSettingsProvider>().GetSettings(RecaptchaVersion.V2));
@@ -109,7 +145,9 @@ public sealed class RecaptchaTests
   {
     var config = Configuration();
     if (capacity is not null)
+    {
       config["SpamDefense:RateLimitCapacity"] = capacity;
+    }
 
     using var services = Build(config);
     services.GetRequiredService<IStartupValidator>().Validate();
@@ -294,6 +332,52 @@ public sealed class RecaptchaTests
     Assert.Equal("https://example.test/api/siteverify", google.Url);
   }
 
+  [Fact]
+  public async Task ActivatorUtilitiesSupportsExistingArgumentsWithABareProvider()
+  {
+    using var services = Build(Configuration("V2"));
+    using var google = new FakeGoogle("{}");
+    using var httpClient = new HttpClient(google, disposeHandler: false)
+    {
+      BaseAddress = new Uri("https://example.test/api/")
+    };
+    var client = new GoogleRecaptchaClient(httpClient);
+    var settings = services.GetRequiredService<RecaptchaSettingsProvider>();
+    var provider = new BareServiceProvider();
+    var logger = new RecordingVerifierLogger();
+    var request = new RecaptchaVerificationRequest("test-token", null);
+
+    var withoutLogger = ActivatorUtilities.CreateInstance<RecaptchaVerifier>(provider, client, settings);
+    var withLogger = ActivatorUtilities.CreateInstance<RecaptchaVerifier>(provider, client, settings, logger);
+
+    Assert.False((await withoutLogger.VerifyAsync(request)).IsSuccess);
+    Assert.Empty(logger.Entries);
+    Assert.False((await withLogger.VerifyAsync(request)).IsSuccess);
+    AssertFailureDiagnostic(logger, RecaptchaVersion.V2, "invalid-json", null);
+  }
+
+  [Theory]
+  [InlineData(RecaptchaVersion.V2, """{"success":false,"success":true}""")]
+  [InlineData(RecaptchaVersion.V2, """{"success":true,"success":true}""")]
+  [InlineData(RecaptchaVersion.V2, """{"success":true,"Success":true}""")]
+  [InlineData(RecaptchaVersion.V3, """{"success":true,"score":0.1,"Score":0.9,"action":"contact_submit"}""")]
+  [InlineData(RecaptchaVersion.V3, """{"success":true,"score":0.9,"action":"contact_submit","Action":"contact_submit"}""")]
+  [InlineData(RecaptchaVersion.V2, """{"success":true,"hostname":"example.test","Hostname":"example.test"}""")]
+  [InlineData(RecaptchaVersion.V2, """{"success":true,"error-codes":["invalid-input-response"],"Error-Codes":[]}""")]
+  public async Task RepeatedResponsePropertiesAreReportedAsInvalidJson(RecaptchaVersion version, string body)
+  {
+    var logger = new RecordingVerifierLogger();
+    var google = new FakeGoogle(body);
+    using var services = Build(Configuration(version.ToString()), google, logger: logger);
+
+    var result = await services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", null, version));
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal("verify-request-failed", Assert.Single(result.ErrorCodes!));
+    AssertFailureDiagnostic(logger, version, "invalid-json", null);
+    Assert.Equal(1, google.Calls);
+  }
+
   [Theory]
   [InlineData(HttpStatusCode.ServiceUnavailable, "private-test-marker", "http-status", 503)]
   [InlineData(HttpStatusCode.OK, "", "invalid-json", null)]
@@ -442,14 +526,22 @@ public sealed class RecaptchaTests
 
     Assert.Equal(failure is null, result.IsSuccess);
     if (failure is null)
+    {
       Assert.Empty(result.ErrorCodes!);
+    }
     else
+    {
       Assert.Equal(failure, Assert.Single(result.ErrorCodes!));
+    }
 
     if (failure == "verify-request-failed")
+    {
       AssertFailureDiagnostic(logger, RecaptchaVersion.V3, "invalid-score", null);
+    }
     else
+    {
       Assert.Empty(logger.Entries);
+    }
   }
 
   private static void AssertFailureDiagnostic(RecordingVerifierLogger logger, RecaptchaVersion version, string category,
@@ -468,6 +560,11 @@ public sealed class RecaptchaTests
     Assert.DoesNotContain("test-token", entry.Message);
     Assert.DoesNotContain("v3-secret", entry.Message);
     Assert.DoesNotContain("192.0.2.10", entry.Message);
+  }
+
+  private sealed class BareServiceProvider : IServiceProvider
+  {
+    public object? GetService(Type serviceType) => null;
   }
 
   private sealed class RecordingVerifierLogger : ILogger<RecaptchaVerifier>
@@ -510,7 +607,9 @@ public sealed class RecaptchaTests
       Url = request.RequestUri!.ToString();
       Form = await request.Content!.ReadAsStringAsync(cancellationToken);
       if (failure is not null)
+      {
         throw failure;
+      }
 
       return new HttpResponseMessage(status) { Content = new StringContent(json) };
     }

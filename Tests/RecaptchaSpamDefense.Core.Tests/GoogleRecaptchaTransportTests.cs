@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using RecaptchaSpamDefense.Core.Infrastructure.Common;
 using RecaptchaSpamDefense.Core.Infrastructure.Recaptcha;
 
@@ -48,6 +49,72 @@ public sealed class GoogleRecaptchaTransportTests
       requestUri: "other", formFields: new Dictionary<string, string>());
 
     Assert.Equal(text, result);
+  }
+
+  [Fact]
+  public async Task PublicHelperKeepsItsExistingJsonOptions()
+  {
+    using var handler = new StubHandler((_, _) => Task.FromResult(
+      new HttpResponseMessage(HttpStatusCode.OK)
+      {
+        Content = new StringContent("""{"success":false,"Success":true}""")
+      }));
+    using var client = CreateClient(handler);
+
+    var result = await client.PostFormAndReadJsonAsync<RecaptchaVerifyResponse>(
+      "other", new Dictionary<string, string>());
+
+    Assert.True(result.Success);
+  }
+
+  [Fact]
+  public async Task DirectClientDoesNotExposeParserDetails()
+  {
+    const string body = """{"success":true,"private-test-field":{"value":"private-test-value",}}""";
+    using var handler = new StubHandler((_, _) => Task.FromResult(
+      new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }));
+    using var client = CreateClient(handler);
+
+    var error = await Assert.ThrowsAsync<JsonException>(() => VerifyAsync(client));
+
+    Assert.Equal("The reCAPTCHA verification response is not valid JSON.", error.Message);
+    Assert.Null(error.InnerException);
+    Assert.Null(error.Path);
+    Assert.Null(error.LineNumber);
+    Assert.Null(error.BytePositionInLine);
+    Assert.Empty(error.Data);
+    Assert.DoesNotContain("private-test-field", error.ToString());
+    Assert.DoesNotContain("private-test-value", error.ToString());
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task DirectClientDoesNotExposeNativeHttpProtocolDetails(bool validStatusLine)
+  {
+    const string marker = "private-test-marker";
+    var response = validStatusLine
+      ? $"HTTP/1.1 200 OK\r\n{marker} invalid-header\r\n\r\n"
+      : $"invalid-status-line {marker}\r\n\r\n";
+
+    using var handler = new SocketsHttpHandler
+    {
+      UseProxy = false,
+      ConnectCallback = (_, _) =>
+        ValueTask.FromResult<Stream>(new ProtocolFixtureStream(Encoding.ASCII.GetBytes(response)))
+    };
+    using var client = new HttpClient(handler, disposeHandler: false)
+    {
+      BaseAddress = new Uri("http://example.test/"),
+      Timeout = TestTimeout
+    };
+
+    var error = await Assert.ThrowsAsync<HttpRequestException>(() => VerifyAsync(client));
+
+    Assert.Equal(HttpRequestError.InvalidResponse, error.HttpRequestError);
+    Assert.Equal("The reCAPTCHA verification received an invalid HTTP response.", error.Message);
+    Assert.Null(error.InnerException);
+    Assert.DoesNotContain(marker, error.ToString());
   }
 
   [Fact]
@@ -122,7 +189,9 @@ public sealed class GoogleRecaptchaTransportTests
   [Fact]
   public async Task HeadersAndBodyShareTheSameTimeBudget()
   {
-    var phaseDelay = TimeSpan.FromMilliseconds(1200);
+    var phaseDelay = TimeSpan.FromSeconds(4);
+    var requestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var releaseHeaders = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var bodyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     using var caller = new CancellationTokenSource(TestTimeout);
     using var content = new TestContent(async (stream, cancellationToken) =>
@@ -133,13 +202,17 @@ public sealed class GoogleRecaptchaTransportTests
     });
     using var handler = new StubHandler(async (_, cancellationToken) =>
     {
-      await Task.Delay(phaseDelay, cancellationToken);
+      requestStarted.SetResult();
+      await releaseHeaders.Task.WaitAsync(cancellationToken);
       return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
     });
-    using var client = CreateClient(handler, TimeSpan.FromSeconds(2));
+    using var client = CreateClient(handler, TimeSpan.FromSeconds(6));
 
     // Both phases fit individually. Their combined work exceeds the configured budget.
     var verification = VerifyAsync(client, caller.Token);
+    await requestStarted.Task.WaitAsync(TestTimeout);
+    await Task.Delay(phaseDelay, caller.Token);
+    releaseHeaders.SetResult();
     await bodyStarted.Task.WaitAsync(TestTimeout);
     var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => verification.WaitAsync(TestTimeout));
 
@@ -223,16 +296,23 @@ public sealed class GoogleRecaptchaTransportTests
   }
 
   [Theory]
-  [InlineData(ResponseLimit, true)]
-  [InlineData(ResponseLimit + 1, false)]
-  public async Task ResponseLimitCountsBodyBytesWithoutContentLength(int bytes, bool accepted)
+  [InlineData(ResponseLimit, false, true)]
+  [InlineData(ResponseLimit + 1, false, false)]
+  [InlineData(ResponseLimit, true, true)]
+  [InlineData(ResponseLimit + 1, true, false)]
+  public async Task ResponseLimitCountsBodyBytesWithoutContentLength(int bytes, bool opened, bool accepted)
   {
     using var body = new NonSeekableBody(Encoding.UTF8.GetBytes(JsonWithLength(bytes)));
-    using var handler = new StubHandler((_, _) =>
+    using var handler = new StubHandler(async (_, cancellationToken) =>
     {
       var response = ResponseWith(body);
       Assert.Null(response.Content.Headers.ContentLength);
-      return Task.FromResult(response);
+      if (opened)
+      {
+        Assert.False((await response.Content.ReadAsStreamAsync(cancellationToken)).CanSeek);
+      }
+
+      return response;
     });
     using var client = CreateClient(handler);
 
@@ -249,21 +329,60 @@ public sealed class GoogleRecaptchaTransportTests
     Assert.Equal(1, handler.Calls);
   }
 
-  [Fact]
-  public async Task AlreadyBufferedBodyCannotBypassTheResponseLimit()
+  [Theory]
+  [InlineData(ResponseLimit, ResponseLimit, null)]
+  [InlineData(ResponseLimit, 16, HttpRequestError.InvalidResponse)]
+  [InlineData(ResponseLimit + 1, 16, HttpRequestError.ConfigurationLimitExceeded)]
+  public async Task AlreadyBufferedBodyUsesItsFullLength(int bytes, int declaredLength, HttpRequestError? expectedError)
   {
     using var handler = new StubHandler(async (_, cancellationToken) =>
     {
-      var content = new StringContent(JsonWithLength(ResponseLimit + 1));
+      const string json = """{"success":true}""";
+      var padding = bytes - json.Length;
+      var content = new StringContent(new string(' ', padding) + json);
       await content.LoadIntoBufferAsync(cancellationToken);
-      content.Headers.ContentLength = 1;
+      var cached = await content.ReadAsStreamAsync(cancellationToken);
+      cached.Position = padding;
+      content.Headers.ContentLength = declaredLength;
       return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    });
+    using var client = CreateClient(handler);
+
+    if (expectedError is null)
+    {
+      Assert.True((await VerifyAsync(client)).Success);
+      return;
+    }
+
+    var error = await Assert.ThrowsAsync<HttpRequestException>(() => VerifyAsync(client));
+
+    Assert.Equal(expectedError, error.HttpRequestError);
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task BodyShorterThanItsDeclaredLengthCannotVerify(bool seekable)
+  {
+    const string json = """{"success":true}""";
+    var bytes = Encoding.UTF8.GetBytes(" " + json);
+    using var body = seekable ? new MemoryStream(bytes) : new NonSeekableBody(bytes);
+    using var handler = new StubHandler(async (_, cancellationToken) =>
+    {
+      var response = ResponseWith(body);
+      if (!seekable)
+      {
+        response.Content.Headers.ContentLength = bytes.Length;
+      }
+      var opened = await response.Content.ReadAsStreamAsync(cancellationToken);
+      await opened.ReadExactlyAsync(new byte[1], cancellationToken);
+      return response;
     });
     using var client = CreateClient(handler);
 
     var error = await Assert.ThrowsAsync<HttpRequestException>(() => VerifyAsync(client));
 
-    Assert.Equal(HttpRequestError.ConfigurationLimitExceeded, error.HttpRequestError);
+    Assert.Equal(HttpRequestError.InvalidResponse, error.HttpRequestError);
   }
 
   [Fact]
@@ -324,6 +443,19 @@ public sealed class GoogleRecaptchaTransportTests
   private sealed class NonSeekableBody(byte[] bytes) : MemoryStream(bytes)
   {
     public override bool CanSeek => false;
+  }
+
+  private sealed class ProtocolFixtureStream(byte[] bytes) : MemoryStream(bytes, writable: false)
+  {
+    public override bool CanWrite => true;
+    public override void Write(byte[] buffer, int offset, int count) { }
+    public override void Write(ReadOnlySpan<byte> buffer) { }
+
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+      cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : Task.CompletedTask;
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+      cancellationToken.IsCancellationRequested ? ValueTask.FromCanceled(cancellationToken) : ValueTask.CompletedTask;
   }
 
   private sealed class TestContent(Func<Stream, CancellationToken, Task> write) : HttpContent

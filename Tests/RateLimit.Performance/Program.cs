@@ -83,17 +83,23 @@ static Request[] Keys(string prefix, int count, int windowSeconds) =>
 static void Increment(IRateLimitStore store, Request request)
 {
   if (store.IncrementAsync(request.Key, request.WindowSeconds).GetAwaiter().GetResult().IsLimited)
+  {
     throw new InvalidOperationException("The benchmark expects these requests to stay within their rate limits.");
+  }
 }
 
 static Measurement Measure(IRateLimitStore store, Workload workload, int workerCount)
 {
   foreach (var request in workload.Seed)
+  {
     Increment(store, request);
+  }
 
   var measuresExpiry = workload.SeedExpirationDelay > TimeSpan.Zero;
   if (measuresExpiry && CountTrackedKeys(store) != workload.Seed.Length)
+  {
     throw new InvalidOperationException("Some seeded windows expired while populating the store.");
+  }
 
   var latencies = new long[workload.Requests.Length];
   using var ready = new CountdownEvent(workerCount);
@@ -117,7 +123,9 @@ static Measurement Measure(IRateLimitStore store, Workload workload, int workerC
 
   ready.Wait();
   if (measuresExpiry)
+  {
     Thread.Sleep(workload.SeedExpirationDelay);
+  }
 
   var started = Stopwatch.GetTimestamp();
   start.Set();
@@ -127,7 +135,9 @@ static Measurement Measure(IRateLimitStore store, Workload workload, int workerC
   // Both expiry workloads admit distinct new keys. Subtract them to count only the old keys.
   int? expiredEntriesRemaining = measuresExpiry ? CountTrackedKeys(store) - workload.Requests.Length : null;
   if (workload.VerifyDrain && expiredEntriesRemaining != (store is OriginalStore ? workload.Seed.Length : 0))
+  {
     throw new InvalidOperationException("The expiry workload ended with an unexpected number of old keys.");
+  }
 
   Array.Sort(latencies);
   return new(latencies.Length / elapsed.TotalSeconds,
@@ -139,7 +149,9 @@ static int CountTrackedKeys(IRateLimitStore store)
   // Inspect each version outside the timed interval so the benchmark needs no public diagnostics API.
   var field = store.GetType().GetField("_entries", BindingFlags.Instance | BindingFlags.NonPublic);
   if (field?.GetValue(store) is ICollection entries)
+  {
     return entries.Count;
+  }
 
   throw new InvalidOperationException("The benchmark requires access to the tracked entries.");
 }

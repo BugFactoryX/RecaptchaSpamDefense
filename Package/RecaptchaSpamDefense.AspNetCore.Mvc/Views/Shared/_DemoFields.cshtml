@@ -8,9 +8,23 @@
         <dl>
             <dt>Allowed</dt><dd>@result.Decision.IsAllowed</dd>
             <dt>Reason</dt><dd>@result.Decision.Reason</dd>
-            @if (result.Decision.RetryAfterSeconds is not null) { <dt>Retry in</dt><dd>@result.Decision.RetryAfterSeconds seconds</dd> }
-            @if (result.Recaptcha?.Score is not null) { <dt>Score</dt><dd>@result.Recaptcha.Score</dd> }
-            @if (result.Recaptcha?.Action is not null) { <dt>Action</dt><dd>@result.Recaptcha.Action</dd> }
+            @if (result.Decision.RetryAfterSeconds is not null)
+            {
+                <dt>Retry in</dt>
+                <dd>@result.Decision.RetryAfterSeconds seconds</dd>
+            }
+
+            @if (result.Recaptcha?.Score is not null)
+            {
+                <dt>Score</dt>
+                <dd>@result.Recaptcha.Score</dd>
+            }
+
+            @if (result.Recaptcha?.Action is not null)
+            {
+                <dt>Action</dt>
+                <dd>@result.Recaptcha.Action</dd>
+            }
         </dl>
     </div>
 }

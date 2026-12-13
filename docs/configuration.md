@@ -12,6 +12,8 @@ The runnable host uses ASP.NET Core configuration in [`Package/RecaptchaSpamDefe
 
 The [options registrations](../Package/RecaptchaSpamDefense.Core/Composition/RecaptchaOptionsExtensions.cs) define precedence and startup validation. Read the [Core regression tests](../Tests/RecaptchaSpamDefense.Core.Tests/RecaptchaTests.cs) when changing either.
 
+For V2 only, set `V2:Enabled` to `true`, `V3:Enabled` to `false`, and `DefaultVersion` to `V2`. For V3 only, reverse the enabled settings and use `V3` as the default. With both enabled, select either default and give each version its own keys. When overriding the demo's layered configuration, set the unused version's `Enabled` flag explicitly.
+
 ## Development secrets
 
-Use separate V2 checkbox and V3 keys for your development host. Set the corresponding site and secret keys through the [demo's documented commands](../README.md#configuration) or ASP.NET Core environment variables. For example, `RecaptchaSettings__V3__Keys__SecretKey` maps to the V3 secret. The Tag Helper emits the site key, selected version, and V3 action. Keep the secret key server-side for Google verification and protect submitted tokens under [HARD-04](../AGENTS.md#hard-rules).
+Use separate V2 checkbox and V3 keys for your development host. Set the corresponding site and secret keys through the [demo's User Secrets commands](../README.md#quick-start) or ASP.NET Core environment variables. For example, `RecaptchaSettings__V3__Keys__SecretKey` maps to the V3 secret. The Tag Helper emits the site key, selected version, and V3 action. Keep the secret key server-side for Google verification and protect submitted tokens under [HARD-04](../AGENTS.md#hard-rules).

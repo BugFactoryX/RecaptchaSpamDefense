@@ -1,116 +1,100 @@
 # RecaptchaSpamDefense
 
-reCAPTCHA V2 checkbox and V3 verification for .NET 10, with ASP.NET Core MVC integration and a runnable demo. **V2 and V3 can run in the same application and on the same page, in separate forms.** Each form and server endpoint can select its version. Omit the selection to use `DefaultVersion`.
+## Project Overview
 
-## Projects
+A reusable .NET library and ASP.NET Core MVC integration for Google reCAPTCHA, with a runnable demo. Use V2 checkbox or V3 verification on its own, or put both on the same page in separate forms.
 
-```text
-Package/
-  RecaptchaSpamDefense.Core/           # Named configuration, verification, spam defense
-  RecaptchaSpamDefense.AspNetCore.Mvc/ # Tag Helper, browser script, and MVC demo
-Tests/
-  RecaptchaSpamDefense.Core.Tests/
-  RecaptchaSpamDefense.AspNetCore.Mvc.Tests/
-Demo/
-  RecaptchaSpamDefense.Web/            # Retained Bootstrap assets
+[Quick Start](#quick-start) · [Configuration](#configuration) · [Usage](#usage) · [Testing](#testing)
+
+## Technology Stack & Badges
+
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+[![C#](https://img.shields.io/badge/C%23-512BD4?style=flat-square)](https://learn.microsoft.com/en-us/dotnet/csharp/)
+[![ASP.NET Core MVC](https://img.shields.io/badge/ASP.NET%20Core-MVC-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://learn.microsoft.com/en-us/aspnet/core/mvc/overview?view=aspnetcore-10.0)
+[![Google reCAPTCHA V2](https://img.shields.io/badge/reCAPTCHA-V2-4285F4?style=flat-square&logo=google&logoColor=white)](https://developers.google.com/recaptcha/docs/display)
+[![Google reCAPTCHA V3](https://img.shields.io/badge/reCAPTCHA-V3-4285F4?style=flat-square&logo=google&logoColor=white)](https://developers.google.com/recaptcha/docs/v3)
+[![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
+[![xUnit](https://img.shields.io/badge/xUnit-tests-2E7D32?style=flat-square)](https://xunit.net/)
+
+## Key Features
+
+- Independent V2 and V3 keys and configuration.
+- One Razor Tag Helper and one script loader for separate widgets on the same page.
+- Server-side token verification with configurable V3 action and score checks.
+- Optional honeypot, rate limiting, and token checks through the composite spam service.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser --> MVC["MVC / Tag Helper"]
+    MVC --> Core["Core · optional spam checks and rate limit"]
+    Core --> Google["Google reCAPTCHA API"]
 ```
 
-The solution contains the two projects under `Package/` and the two xUnit projects under `Tests/`. See the [architecture and request flow](docs/architecture.md).
+The optional spam service checks the honeypot and rate limit before sending an eligible token to Google for verification.
+
+<a name="demo-flow"></a>
+
+## Quick Start
+
+Install Git and the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Node.js is needed for the JavaScript tests.
+
+### 1. Clone and build
+
+```bash
+git clone https://github.com/BugFactoryX/RecaptchaSpamDefense.git
+cd RecaptchaSpamDefense
+```
+
+```bash
+dotnet restore RecaptchaSpamDefense.slnx
+dotnet build RecaptchaSpamDefense.slnx -c Release
+```
+
+### 2. Add development keys
+
+Register a key pair for each enabled version in Google reCAPTCHA and allow `localhost` for the demo. From the repository root, store the keys in the MVC project's ASP.NET Core User Secrets.
+
+```bash
+dotnet user-secrets set "RecaptchaSettings:V2:Keys:SiteKey" "YOUR_V2_SITE_KEY" --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
+dotnet user-secrets set "RecaptchaSettings:V2:Keys:SecretKey" "YOUR_V2_SECRET_KEY" --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
+dotnet user-secrets set "RecaptchaSettings:V3:Keys:SiteKey" "YOUR_V3_SITE_KEY" --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
+dotnet user-secrets set "RecaptchaSettings:V3:Keys:SecretKey" "YOUR_V3_SECRET_KEY" --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
+```
+
+For a single-version setup, use the configuration table below and enter keys only for the enabled version. Site keys are public. Secret keys belong on the server.
+
+### 3. Run the demo
+
+```bash
+dotnet run --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
+```
+
+Open [the demo home](http://localhost:5184), [the V2 checkbox form](http://localhost:5184/recaptcha/v2), or [the V3 form](http://localhost:5184/recaptcha/v3). The [HTTPS launch profile](Package/RecaptchaSpamDefense.AspNetCore.Mvc/Properties/launchSettings.json) also listens on [https://localhost:7169](https://localhost:7169).
 
 ## Configuration
 
-Use the [MVC project](Package/RecaptchaSpamDefense.AspNetCore.Mvc/RecaptchaSpamDefense.AspNetCore.Mvc.csproj) to run the demo and see a complete integration. Core is packable and the MVC project currently builds as a non-packable Web host. When reusing the helper in another host, make the script available at `/recaptcha.js` beneath that host's `PathBase`.
+The [demo appsettings.json](Package/RecaptchaSpamDefense.AspNetCore.Mvc/appsettings.json) enables both versions. Set `DefaultVersion` to an enabled version for requests and helpers that omit a version.
 
-Use the following configuration, also present in the [demo's appsettings.json](Package/RecaptchaSpamDefense.AspNetCore.Mvc/appsettings.json).
+| `V2:Enabled` | `V3:Enabled` | `DefaultVersion` under `RecaptchaSettings` |
+| --- | --- | --- |
+| `true` | `false` | `V2` |
+| `false` | `true` | `V3` |
+| `true` | `true` | `V2` or `V3` |
 
-```json
-{
-  "RecaptchaSettings": {
-    "DefaultVersion": "V3",
-    "V2": {
-      "Enabled": true,
-      "Keys": {
-        "SiteKey": "YOUR_V2_SITE_KEY",
-        "SecretKey": "YOUR_V2_SECRET_KEY"
-      },
-      "Validations": {
-        "ValidateHostname": false,
-        "ExpectedHostname": "localhost"
-      }
-    },
-    "V3": {
-      "Enabled": true,
-      "Keys": {
-        "SiteKey": "YOUR_V3_SITE_KEY",
-        "SecretKey": "YOUR_V3_SECRET_KEY"
-      },
-      "Validations": {
-        "ScoreThreshold": 0.5,
-        "ExpectedAction": "contact_submit",
-        "ValidateHostname": false,
-        "ExpectedHostname": "localhost"
-      }
-    }
-  },
-  "SpamDefense": {
-    "MaxAttempts": 5,
-    "WindowSeconds": 60,
-    "UseEmailInRateLimitKey": true,
-    "RequireRecaptchaToken": true
-  }
-}
-```
+Each enabled version uses its own `Keys:SiteKey` and `Keys:SecretKey`. The demo uses `V3:Validations:ExpectedAction` of `contact_submit` and `V3:Validations:ScoreThreshold` of `0.5`. See [configuration and compatibility](docs/configuration.md) for all settings.
 
-For a single-version application, disable or omit the unused version and select the enabled version as the default. The [configuration reference](docs/configuration.md) explains startup checks, named options, and legacy settings.
+## Usage
 
-The example uses placeholder keys. Register separate V2 checkbox and V3 keys for your host, allowing `localhost` for development. Set development credentials through user secrets or environment variables.
-
-```powershell
-dotnet user-secrets set "RecaptchaSettings:V2:Keys:SiteKey" "YOUR_REAL_V2_SITE_KEY" --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
-dotnet user-secrets set "RecaptchaSettings:V2:Keys:SecretKey" "YOUR_REAL_V2_SECRET_KEY" --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
-dotnet user-secrets set "RecaptchaSettings:V3:Keys:SiteKey" "YOUR_REAL_V3_SITE_KEY" --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
-dotnet user-secrets set "RecaptchaSettings:V3:Keys:SecretKey" "YOUR_REAL_V3_SECRET_KEY" --project Package/RecaptchaSpamDefense.AspNetCore.Mvc
-```
-
-## Program.cs
-
-```csharp
-using RecaptchaSpamDefense.AspNetCore.Mvc.Composition;
-
-var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddRecaptchaSpamDefenseMvc(builder.Configuration);
-
-var app = builder.Build();
-app.UseHttpsRedirection();
-app.UseRouting();
-app.UseAuthorization();
-app.MapStaticAssets(); // Serves /recaptcha.js from the demo's wwwroot.
-app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}")
-   .WithStaticAssets();
-app.Run();
-```
-
-`AddRecaptchaSpamDefenseMvc` registers MVC, Core, and the Tag Helper. For a host that composes them separately, use `AddControllersWithViews`, `AddRecaptcha(configuration)`, and `AddRecaptchaMvc`. The helper registration is idempotent. Standard Razor Tag Helper discovery uses the import below.
-
-## Razor usage
-
-Add to `Views/_ViewImports.cshtml`:
+Register `builder.Services.AddRecaptchaSpamDefenseMvc(builder.Configuration)` and import the helpers in `Views/_ViewImports.cshtml`. See [MVC integration](docs/architecture.md#mvc-integration) for namespaces and static assets.
 
 ```cshtml
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 @addTagHelper *, RecaptchaSpamDefense.AspNetCore.Mvc
 ```
 
-Configured default (V3 with the configuration above):
-
-```cshtml
-<form asp-controller="Contact" asp-action="Default" method="post">
-    <recaptcha />
-    <button type="submit">Submit</button>
-</form>
-```
-
-Explicit V2 and V3, including on the same page:
+Use one helper per form. `<recaptcha />` uses `DefaultVersion`. To place V2 and V3 on the same page, give each version its own form and action.
 
 ```cshtml
 <form asp-controller="Contact" asp-action="V2" method="post">
@@ -124,119 +108,77 @@ Explicit V2 and V3, including on the same page:
 </form>
 ```
 
-Use one helper inside each protected form. It emits an empty hidden field named **`RecaptchaToken`**. A custom binding name is supported, e.g. `<recaptcha version="V2" field-name="Contact.RecaptchaToken" />`. Do not add a second hidden field with the same name. The Form Tag Helper supplies antiforgery protection for POST forms.
-
-The helper includes the package's deferred script once per response. That script loads Google's `api.js?render=explicit` once and renders each widget separately, using `size: "normal"` for V2 and `size: "invisible"` for V3. V3 uses the client ID returned by `grecaptcha.render` when executing. This is Google's [documented explicit V3 rendering API](https://developers.google.com/recaptcha/docs/faq#how-can-i-customize-recaptcha-v3).
-
-V2 callbacks populate/clear the token when completed, expired, or errored. V3 obtains a new token just before each valid submission, using `ExpectedAction`; it does not generate a token on page load. Google [documents the short token lifetime and submit-time execution](https://developers.google.com/recaptcha/docs/v3). Pending requests block duplicate clicks; failures leave the form available for retry. The helper displays client errors and leaves the V3 badge visible.
-
-Submit through a normal submit button or `form.requestSubmit()` so the V3 handler runs. The script respects native HTML validation and MVC jQuery unobtrusive validation. It uses `requestSubmit` after obtaining the token to preserve the submitter and other submit handlers. Custom AJAX code must consume the token on that second submit event. After inserting a partial view dynamically, call `window.recaptchaSpamDefense.init()` on a page that already loaded the script. Let the installed helper own the widgets it renders.
-
-## Controller POST examples
-
-This complete example accepts the token field generated by the helper. Add normal application fields/validation and business logic as needed. The demo has a full Name/Email/Message model, dedicated views, and validation messages.
+The helper submits a hidden `RecaptchaToken` field. Choose the expected version in server code. This V2 action uses the composite spam service and maps a rate limit to HTTP `429` with `Retry-After` in seconds when available.
 
 ```csharp
+using System.Globalization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using RecaptchaSpamDefense.Core.Domain;
 using RecaptchaSpamDefense.Core.Recaptcha;
+using RecaptchaSpamDefense.Core.Spam;
 
-public sealed class ContactForm
-{
-    public string? RecaptchaToken { get; set; }
-}
-
-public sealed class ContactController(IRecaptchaVerifier verifier) : Controller
+public sealed class ContactController(ISpamDefenseService spamDefense) : Controller
 {
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> V2(ContactForm model, CancellationToken ct)
+    public async Task<IActionResult> V2([FromForm] string? recaptchaToken, CancellationToken cancellationToken)
     {
-        if (!ModelState.IsValid) return BadRequest(ModelState);
-        var result = await verifier.VerifyAsync(new RecaptchaVerificationRequest(
-            Token: model.RecaptchaToken,
+        var request = new SpamDefenseRequest(
+            Email: null,
             RemoteIp: HttpContext.Connection.RemoteIpAddress?.ToString(),
-            Version: RecaptchaVersion.V2), ct);
-        if (!result.IsSuccess) return BadRequest("reCAPTCHA verification failed.");
-        return Ok(new { result.IsSuccess });
-    }
+            Honeypot: null,
+            RecaptchaToken: recaptchaToken)
+        {
+            Version = RecaptchaVersion.V2
+        };
 
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> V3(ContactForm model, CancellationToken ct)
-    {
-        if (!ModelState.IsValid) return BadRequest(ModelState);
-        var result = await verifier.VerifyAsync(new RecaptchaVerificationRequest(
-            Token: model.RecaptchaToken,
-            RemoteIp: HttpContext.Connection.RemoteIpAddress?.ToString(),
-            Version: RecaptchaVersion.V3), ct);
-        // Core enforces configured ExpectedAction, ScoreThreshold and hostname policy.
-        if (!result.IsSuccess) return BadRequest("reCAPTCHA verification failed.");
-        return Ok(new { result.IsSuccess, result.Score, result.Action });
-    }
+        var result = await spamDefense.EvaluateAsync(request, cancellationToken);
 
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Default(ContactForm model, CancellationToken ct)
-    {
-        if (!ModelState.IsValid) return BadRequest(ModelState);
-        var result = await verifier.VerifyAsync(new RecaptchaVerificationRequest(
-            Token: model.RecaptchaToken,
-            RemoteIp: HttpContext.Connection.RemoteIpAddress?.ToString()), ct);
-        // Omitted Version uses the configured default, matching <recaptcha />.
-        if (!result.IsSuccess) return BadRequest("reCAPTCHA verification failed.");
-        return Ok(new { result.IsSuccess });
+        if (result.Decision.Reason == SpamReason.RateLimited)
+        {
+            if (result.Decision.RetryAfterSeconds is int seconds)
+            {
+                Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+            }
+
+            return StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        if (!result.Decision.IsAllowed)
+        {
+            return BadRequest("reCAPTCHA verification failed.");
+        }
+
+        return Ok();
     }
 }
 ```
 
-The server endpoint must choose the expected version. **Do not bind `RecaptchaVerificationRequest` or `SpamDefenseRequest` directly from browser input.** Build the request in the action; ignore any client-supplied version, action, score or success flag. An optional server-supplied `RecaptchaVerificationRequest.Action` overrides the configured V3 action; otherwise Core always checks the configured action. The helper uses the configured action, so any override must agree with the token-generation action.
+For the V3 action, set `Version` to `RecaptchaVersion.V3`. The [demo controller](Package/RecaptchaSpamDefense.AspNetCore.Mvc/Controllers/RecaptchaController.cs) shows both actions and a full form model.
 
-For the composite honeypot/rate-limit service, set the expected version on the request in server code:
+<a name="verification"></a>
 
-```csharp
-var result = await spamDefense.EvaluateAsync(new SpamDefenseRequest(
-    Email: email,
-    RemoteIp: HttpContext.Connection.RemoteIpAddress?.ToString(),
-    Honeypot: honeypot,
-    RecaptchaToken: submittedToken)
-{
-    Version = RecaptchaVersion.V2 // Or V3; omit for configured default.
-}, cancellationToken);
+## Testing
 
-if (!result.Decision.IsAllowed)
-    return BadRequest(result.Decision.Message);
+Run these commands from the repository root. Automated tests use simulated Google responses and browser APIs, so they run without Google keys.
+
+```bash
+dotnet test RecaptchaSpamDefense.slnx -c Release
 ```
 
-`SpamDefenseService` forwards the selected version/action to `IRecaptchaVerifier` and maps failure codes to spam reasons. Use the composite service when you also need the honeypot, rate limit, and token requirement.
-
-## Demo flow
-
-Run `dotnet run --project Package/RecaptchaSpamDefense.AspNetCore.Mvc`, then open the URL printed by ASP.NET Core. Configure real development keys first for live verification.
-
-- `/` presents separate **Open V2 Demo** and **Open V3 Demo** cards and documents `<recaptcha />` default selection.
-- `GET /recaptcha/v2` renders `<recaptcha version="V2" />`. The checkbox produces `RecaptchaToken`. The matching POST calls the Core spam service with `RecaptchaVersion.V2` after antiforgery and model validation.
-- `GET /recaptcha/v3` renders `<recaptcha version="V3" />`. A valid submit triggers fresh token generation for `contact_submit` with the sample settings. The matching POST calls the same spam service with `RecaptchaVersion.V3`.
-- Each page displays the outcome and available non-sensitive score/action information. A rate-limited submission returns `429` and `Retry-After`. Every returned form starts with an empty token.
-
-## Compatibility
-
-Existing `IRecaptchaVerifier.VerifyAsync`, `ISpamDefenseService.EvaluateAsync`, explicit V2/V3 enum values, and positional request arguments are preserved. `RecaptchaVersion.Default = 0` and an optional verification-request version add default selection. `SpamDefenseRequest.Version` and `.Action` are optional init properties, preserving the original positional constructor/deconstruction.
-
-`RecaptchaVerifier` takes `GoogleRecaptchaClient` and `RecaptchaSettingsProvider`. `SpamDefenseService` takes the rate-limit store, verifier, and spam options. Consumers using the interfaces can continue to use DI. The verifier and spam service are transient so the typed HTTP client can use the configured handler lifetime.
-
-For custom rate-limit stores and host deployments, see the [key compatibility, capacity and upgrade guidance](docs/rate-limit.md).
-
-The `siteverify` operation uses one time budget for sending, reading and deserializing. The typed client defaults to 10 seconds. A custom `HttpClient` set to `Timeout.InfiniteTimeSpan` relies on the supplied cancellation token. The Google response body is capped at 64 KiB.
-
-## Verification
-
-Run from the repository root with a .NET SDK that supports `net10.0` and `.slnx`, the .NET 10 runtimes, and a Node.js release with the built-in test runner.
-
-```powershell
-dotnet build RecaptchaSpamDefense.slnx
-dotnet test RecaptchaSpamDefense.slnx --no-build
+```bash
 node --test Tests/RecaptchaSpamDefense.AspNetCore.Mvc.Tests/recaptcha.test.js
 ```
 
-For a focused xUnit run, pass one of the test projects from the project tree to `dotnet test`. The automated tests use fake Google HTTP handlers and browser APIs. Live verification requires real development credentials and a browser. Use the [verification matrix](docs/engineering-guidelines.md#verification-and-review) to select tests for a change.
+For a live integration check, configure development keys and submit the enabled demo forms in a browser.
 
-## Contributing
+## Documentation
 
-Start with the [repository instructions](AGENTS.md) and follow their links for the area you are changing.
+- [Configuration, legacy compatibility, and credentials](docs/configuration.md)
+- [Architecture, MVC integration, and HTTP behavior](docs/architecture.md)
+- [Rate limits and deployment considerations](docs/rate-limit.md)
+- [Repository instructions](AGENTS.md)
+
+## License
+
+[MIT license](LICENSE.txt)

@@ -78,7 +78,9 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
   private static string BuildRateLimitKey(string ip, string email, bool includeEmail)
   {
     if (!includeEmail || string.IsNullOrWhiteSpace(email))
+    {
       return $"contact:{ip}";
+    }
 
     return string.Create(CultureInfo.InvariantCulture, $"contact-email:{ip.Length}:{ip}:{email.ToLowerInvariant()}");
   }
@@ -86,9 +88,15 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
   private static SpamReason GetFailureReason(RecaptchaVerificationResult result)
   {
     if (result.ErrorCodes?.Contains("action-mismatch") == true)
+    {
       return SpamReason.RecaptchaActionMismatch;
+    }
+
     if (result.ErrorCodes?.Contains("low-score") == true)
+    {
       return SpamReason.RecaptchaLowScore;
+    }
+
     return SpamReason.RecaptchaVerifyFailed;
   }
 }

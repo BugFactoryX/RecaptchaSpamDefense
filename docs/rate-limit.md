@@ -6,6 +6,8 @@ The capacity setting counts entries. Their memory cost in bytes depends on key l
 
 When all slots hold active counters, the store rejects an untracked key and the MVC demo returns HTTP 429 before calling Google. For a capacity rejection, `Retry-After` gives the time in seconds until the earliest tracked expiration. A request that exceeds an active key's quota gets the remaining time in that key's window. The header is a retry hint. Reclaimed slots remain available to competing requests. Each request reclaims at most 64 expired entries. Idle entries are reclaimed when requests resume. Updates to unrelated active counters can continue during a cleanup batch.
 
+When integrating the composite service, handle `SpamReason.RateLimited` before the generic form failure. Return HTTP `429` and use `RetryAfterSeconds` for the `Retry-After` header when available. See the [backend example](../README.md#usage) or the [demo controller](../Package/RecaptchaSpamDefense.AspNetCore.Mvc/Controllers/RecaptchaController.cs).
+
 ## Key modes and upgrades
 
 `UseEmailInRateLimitKey=false` shares a window among requests with the same connection IP. With it enabled, each IP and normalized e-mail pair gets its own window. The service trims leading and trailing whitespace and uses invariant lowercase for e-mail. A missing or blank e-mail uses the IP-only key. E-mail comes from form input, so the composite mode can have more active keys. Enrollment precedes Google verification in either mode.
@@ -15,6 +17,8 @@ ETAP 1.2 retains the `contact:<ip>` format for IP-only keys. Composite keys use 
 The built-in store starts with empty counters on process restart. Persistent or shared stores treat the old and new composite keys as separate counters, including during a mixed-version rollout. Let legacy counters expire under their existing retention policy and coordinate cutover if callers must share a quota. Migrating a legacy composite key requires the original IP and e-mail values to recover the field boundary unambiguously.
 
 ## Deployment decision
+
+The following checks apply to production deployment decisions. Local development and unrelated library changes can proceed under the documented defaults.
 
 The 10,000 default is a compatibility choice. Size each instance for the peak number of distinct keys active across the configured window, available process memory, and the acceptable 429 and tail-latency budgets. Include concurrency across instances and the key lengths accepted by the host. A finite pool with retained active counters may reject a legitimate new key at capacity. The production traffic profile and an accepted saturation policy are prerequisites for signing off on availability.
 

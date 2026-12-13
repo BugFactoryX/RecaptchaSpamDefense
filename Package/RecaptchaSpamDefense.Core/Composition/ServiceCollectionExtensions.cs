@@ -9,7 +9,10 @@ public static class ServiceCollectionExtensions
     ArgumentNullException.ThrowIfNull(services);
     ArgumentNullException.ThrowIfNull(configuration);
     if (services.Any(descriptor => descriptor.ServiceType == typeof(RegistrationMarker)))
+    {
       return services;
+    }
+
     services.AddSingleton(new RegistrationMarker());
 
     services.AddSingleton<IRateLimitStore, InMemoryRateLimitStore>();

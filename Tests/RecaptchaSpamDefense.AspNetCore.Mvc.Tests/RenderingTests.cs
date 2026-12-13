@@ -77,7 +77,11 @@ public sealed class RenderingTests
     Assert.DoesNotContain("secret-v3", html);
     Assert.DoesNotContain("SecretKey", html);
     Assert.DoesNotContain("name=\"Version\"", html);
-    if (expectedVersion == "V3") Assert.Contains("data-action=\"contact_submit\"", html);
+
+    if (expectedVersion == "V3")
+    {
+      Assert.Contains("data-action=\"contact_submit\"", html);
+    }
   }
 
   [Fact]

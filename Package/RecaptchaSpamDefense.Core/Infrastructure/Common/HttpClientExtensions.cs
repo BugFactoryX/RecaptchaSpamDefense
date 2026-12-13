@@ -1,4 +1,6 @@
-﻿namespace RecaptchaSpamDefense.Core.Infrastructure.Common;
+﻿using System.Net;
+
+namespace RecaptchaSpamDefense.Core.Infrastructure.Common;
 
 public static class HttpClientExtensions
 {
@@ -8,11 +10,12 @@ public static class HttpClientExtensions
     string requestUri,
     IReadOnlyDictionary<string, string> formFields,
     CancellationToken cancellationToken = default) =>
-    PostFormAndReadJsonAsync<T>(httpClient, requestUri, formFields, null, cancellationToken);
+    PostFormAndReadJsonAsync<T>(httpClient, requestUri, formFields, DefaultJsonOptions, null, cancellationToken);
 
   internal static async Task<T> PostFormAndReadJsonAsync<T>(this HttpClient httpClient,
     string requestUri,
     IReadOnlyDictionary<string, string> formFields,
+    JsonSerializerOptions jsonOptions,
     int? maximumResponseBytes,
     CancellationToken cancellationToken)
   {
@@ -33,26 +36,51 @@ public static class HttpClientExtensions
       cancellationToken);
 
     if (!response.IsSuccessStatusCode)
+    {
       throw new HttpRequestException("The HTTP request returned a non-success status.", null, response.StatusCode);
+    }
 
-    if (maximumResponseBytes is { } limit)
-      await response.Content.LoadIntoBufferAsync(limit, cancellationToken);
+    // A new buffer applies the limit even when the handler already buffered or opened the content.
+    using var responseCopy = maximumResponseBytes.HasValue ? new ResponseContentCopy(response.Content) : null;
+    var declaredLength = responseCopy is not null ? response.Content.Headers.ContentLength : null;
+    if (responseCopy is not null)
+    {
+      await responseCopy.LoadIntoBufferAsync(maximumResponseBytes.GetValueOrDefault(), cancellationToken);
+    }
 
-    await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+    await using var stream = await (responseCopy ?? response.Content).ReadAsStreamAsync(cancellationToken);
+    if (declaredLength is { } length && stream.Length != length)
+    {
+      throw new HttpRequestException(HttpRequestError.InvalidResponse,
+        "The response body length does not match the declared content length.");
+    }
 
-    // LoadIntoBufferAsync can reuse content that a handler has already buffered.
-    if (maximumResponseBytes is { } bufferedLimit &&
-        (!stream.CanSeek || stream.Length - stream.Position > bufferedLimit))
-      throw new HttpRequestException(HttpRequestError.ConfigurationLimitExceeded,
-        "The response body could not be read within the configured size limit.");
-
-    var result = await JsonSerializer.DeserializeAsync<T>(stream, DefaultJsonOptions, cancellationToken);
+    var result = await JsonSerializer.DeserializeAsync<T>(stream, jsonOptions, cancellationToken);
     if (result is not null)
+    {
       return result;
+    }
 
     if (maximumResponseBytes.HasValue)
+    {
       throw new JsonException("The response did not contain a JSON value.");
+    }
 
     throw new InvalidOperationException("The response did not contain a JSON value.");
+  }
+
+  private sealed class ResponseContentCopy(HttpContent content) : HttpContent
+  {
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+      content.CopyToAsync(stream, context);
+
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context,
+      CancellationToken cancellationToken) => content.CopyToAsync(stream, context, cancellationToken);
+
+    protected override bool TryComputeLength(out long length)
+    {
+      length = 0;
+      return false;
+    }
   }
 }

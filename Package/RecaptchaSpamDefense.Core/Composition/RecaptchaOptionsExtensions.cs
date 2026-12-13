@@ -15,7 +15,9 @@ internal static class RecaptchaOptionsExtensions
       .Configure(options =>
       {
         if (Enum.TryParse<RecaptchaVersion>(legacy["VersionName"], true, out var version))
+        {
           options.DefaultVersion = version;
+        }
       })
       .Bind(root)
       .Validate(options => options.DefaultVersion is RecaptchaVersion.V2 or RecaptchaVersion.V3,
@@ -38,7 +40,9 @@ internal static class RecaptchaOptionsExtensions
           var legacyMatches = string.Equals(legacy["VersionName"], name, StringComparison.OrdinalIgnoreCase);
           // A version must never inherit another version's keys.
           if (legacyMatches)
+          {
             legacy.GetSection("Keys").Bind(options.Keys);
+          }
           options.Enabled = section.Exists() || legacyMatches;
           options.VersionName = name;
         })

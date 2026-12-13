@@ -15,12 +15,13 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
   {
   }
 
+  [ActivatorUtilitiesConstructor]
   public RecaptchaVerifier(GoogleRecaptchaClient client, RecaptchaSettingsProvider settings,
-    ILogger<RecaptchaVerifier> logger)
+    ILogger<RecaptchaVerifier>? logger = null)
   {
     _client = client ?? throw new ArgumentNullException(nameof(client));
     _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-    _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    _logger = logger ?? NullLogger<RecaptchaVerifier>.Instance;
   }
 
   public async Task<RecaptchaVerificationResult> VerifyAsync(
@@ -28,7 +29,9 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
     CancellationToken cancellationToken = default)
   {
     if (request is null)
+    {
       throw new ArgumentNullException(nameof(request));
+    }
 
     var version = _settings.ResolveVersion(request.Version);
     var options = _settings.GetSettings(version);
@@ -78,7 +81,9 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
     }
 
     if (errorCodes.Length > 0)
+    {
       return VerificationRequestFailed(version, "inconsistent-response");
+    }
 
     if (options.Validations.ValidateHostname)
     {
@@ -103,7 +108,9 @@ public sealed class RecaptchaVerifier : IRecaptchaVerifier
 
       var score = verifyResponse.Score;
       if (score is > 1 && double.IsFinite(score.Value))
+      {
         return VerificationRequestFailed(version, "invalid-score");
+      }
 
       if (score is null || !double.IsFinite(score.Value) || score < 0 || score < options.Validations.ScoreThreshold)
       {

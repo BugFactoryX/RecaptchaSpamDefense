@@ -41,12 +41,16 @@ public sealed class RecaptchaController(ISpamDefenseService spamDefense) : Contr
 
       var decision = model.Evaluation.Decision;
       if (!decision.IsAllowed)
+      {
         ModelState.AddModelError(string.Empty, decision.Message ?? "Submission blocked. Please try again.");
+      }
       if (decision.Reason == SpamReason.RateLimited)
       {
         Response.StatusCode = StatusCodes.Status429TooManyRequests;
         if (decision.RetryAfterSeconds is { } retryAfter)
+        {
           Response.Headers.RetryAfter = retryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
       }
     }
 

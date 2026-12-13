@@ -32,7 +32,9 @@ public sealed class RecaptchaTagHelper(RecaptchaSettingsProvider settings) : Tag
     // Deliberately project public values; never serialize settings/Keys into markup.
     output.Attributes.SetAttribute("data-sitekey", options.Keys.SiteKey);
     if (version == RecaptchaVersion.V3)
+    {
       output.Attributes.SetAttribute("data-action", options.Validations.ExpectedAction);
+    }
 
     var token = new TagBuilder("input") { TagRenderMode = TagRenderMode.SelfClosing };
     token.Attributes["type"] = "hidden";

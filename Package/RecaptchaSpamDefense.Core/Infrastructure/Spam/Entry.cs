@@ -17,7 +17,9 @@ public sealed class Entry
   internal bool TryCountAttempt(int maxAttempts)
   {
     if (Count >= maxAttempts)
+    {
       return false;
+    }
 
     Count++;
     return true;

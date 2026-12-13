@@ -28,7 +28,9 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
   {
     var options = spamDefenseOptions.Value;
     if (options.MaxAttempts <= 0)
+    {
       throw new ArgumentOutOfRangeException(nameof(options.MaxAttempts), "maxAttempts must be greater than 0.");
+    }
 
     _capacity = capacity ?? options.RateLimitCapacity;
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_capacity, nameof(options.RateLimitCapacity));
@@ -41,10 +43,14 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
   public Task<RateLimitResult> IncrementAsync(string key, int windowSeconds, CancellationToken cancellationToken = default)
   {
     if (string.IsNullOrWhiteSpace(key))
+    {
       throw new ArgumentException("Key must not be empty.", nameof(key));
+    }
 
     if (windowSeconds <= 0)
+    {
       throw new ArgumentOutOfRangeException(nameof(windowSeconds), "windowSeconds must be greater than 0.");
+    }
 
     cancellationToken.ThrowIfCancellationRequested();
 
@@ -58,7 +64,9 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
         // Expiration can replace the entry while this request is waiting for its counter lock.
         if (entry.WindowSeconds == windowSeconds && nowTicks < GetExpirationTicks(entry) &&
             _entries.TryGetValue(key, out var current) && ReferenceEquals(entry, current))
+        {
           result = IncrementWindow(entry, nowTicks);
+        }
       }
 
       if (result is not null)
@@ -78,7 +86,9 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
       cancellationToken.ThrowIfCancellationRequested();
       var now = _timeProvider.GetUtcNow();
       if (now.UtcTicks >= _nextExpirationTicks)
+      {
         RemoveExpiredWindows(now.UtcTicks);
+      }
 
       if (_entries.TryGetValue(key, out var entry))
       {
@@ -86,7 +96,9 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
         {
           now = _timeProvider.GetUtcNow();
           if (entry.WindowSeconds != windowSeconds || now.UtcTicks >= GetExpirationTicks(entry))
+          {
             ResetWindow(entry, windowSeconds, now);
+          }
 
           return IncrementWindow(entry, now.UtcTicks);
         }
@@ -94,7 +106,9 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
 
       // Keep every active counter when full. New keys can retry after the first window expires.
       if (_expirations.Count >= _capacity)
+      {
         return LimitUntil(_nextExpirationTicks, now.UtcTicks);
+      }
 
       AddWindow(key, new Entry(windowSeconds, now) { Count = 1 }, cancellationToken);
       return Allowed;
@@ -115,14 +129,18 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
     {
       // The dictionary can throw while growing after it has already published the entry.
       if (!_entries.TryGetValue(key, out var current) || !ReferenceEquals(entry, current))
+      {
         _expirations.Remove(entry);
+      }
 
       UpdateNextExpiration();
       throw;
     }
 
     if (expiration < _nextExpirationTicks)
+    {
       Volatile.Write(ref _nextExpirationTicks, expiration);
+    }
   }
 
   private void ResetWindow(Entry entry, int windowSeconds, DateTimeOffset now)
@@ -138,12 +156,16 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
   private void TryRemoveExpiredWindows(long nowTicks)
   {
     if (nowTicks < Volatile.Read(ref _nextExpirationTicks) || !_admissionLock.TryEnter())
+    {
       return;
+    }
 
     try
     {
       if (nowTicks >= _nextExpirationTicks)
+      {
         RemoveExpiredWindows(nowTicks);
+      }
     }
     finally
     {
@@ -157,7 +179,9 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
     {
       var expiration = _expirations.First;
       if (expiration.Ticks > nowTicks)
+      {
         break;
+      }
 
       _entries.TryRemove(expiration.Key, out _);
       _expirations.Remove(expiration.Counter);
@@ -217,7 +241,9 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
       var last = _entries[^1];
       _entries.RemoveAt(_entries.Count - 1);
       if (index == _entries.Count)
+      {
         return;
+      }
 
       _entries[index] = last;
       last.Counter.ExpirationIndex = index;
@@ -227,9 +253,13 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
     private void RestoreOrder(int index, long previous)
     {
       if (_entries[index].Ticks < previous)
+      {
         MoveUp(index);
+      }
       else if (_entries[index].Ticks > previous)
+      {
         MoveDown(index);
+      }
     }
 
     private void MoveUp(int index)
@@ -238,7 +268,9 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
       {
         var parent = (index - 1) / 2;
         if (_entries[parent].Ticks <= _entries[index].Ticks)
+        {
           break;
+        }
 
         Swap(index, parent);
         index = parent;
@@ -251,9 +283,13 @@ public sealed class InMemoryRateLimitStore : IRateLimitStore
       {
         var child = 2 * index + 1;
         if (child + 1 < _entries.Count && _entries[child + 1].Ticks < _entries[child].Ticks)
+        {
           child++;
+        }
         if (_entries[index].Ticks <= _entries[child].Ticks)
+        {
           break;
+        }
 
         Swap(index, child);
         index = child;

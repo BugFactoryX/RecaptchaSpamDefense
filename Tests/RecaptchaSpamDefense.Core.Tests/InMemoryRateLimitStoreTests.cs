@@ -55,7 +55,9 @@ public sealed class InMemoryRateLimitStoreTests
     for (var index = 0; index < capacity * 2; index++)
     {
       if (!(await store.IncrementAsync($"first-{index}", 60)).IsLimited)
+      {
         admitted++;
+      }
     }
 
     Assert.Equal(capacity, admitted);
@@ -64,7 +66,9 @@ public sealed class InMemoryRateLimitStoreTests
     clock.Advance(TimeSpan.FromSeconds(60));
 
     for (var index = 0; index < capacity; index++)
+    {
       Assert.False((await store.IncrementAsync($"second-{index}", 60)).IsLimited);
+    }
 
     Assert.Equal(new RateLimitResult(true, 60), await store.IncrementAsync("after-capacity", 60));
     Assert.Equal(capacity, store.TrackedKeyCount);
@@ -95,7 +99,9 @@ public sealed class InMemoryRateLimitStoreTests
     if (afterExpiry)
     {
       for (var attempt = 0; attempt < maxAttempts; attempt++)
+      {
         await store.IncrementAsync("shared", 60);
+      }
       clock.Advance(TimeSpan.FromSeconds(60));
     }
 
@@ -206,14 +212,18 @@ public sealed class InMemoryRateLimitStoreTests
     var store = CreateStore(clock, capacity: expired + 1);
     await store.IncrementAsync("active", 60);
     for (var index = 0; index < expired; index++)
+    {
       await store.IncrementAsync($"short-{index}", 1);
+    }
 
     clock.Advance(TimeSpan.FromSeconds(1));
 
     Assert.False((await store.IncrementAsync("arriving", 60)).IsLimited);
     Assert.InRange(store.TrackedKeyCount, 3, expired + 1);
     for (var index = 0; index < expired && store.TrackedKeyCount > 2; index++)
+    {
       Assert.Equal(new RateLimitResult(true, 59), await store.IncrementAsync("active", 60));
+    }
 
     Assert.Equal(2, store.TrackedKeyCount);
     Assert.Equal(new RateLimitResult(true, 60), await store.IncrementAsync("arriving", 60));
@@ -232,7 +242,9 @@ public sealed class InMemoryRateLimitStoreTests
     {
       sampled.SetResult();
       if (!resume.Wait(timeout))
+      {
         throw new TimeoutException("The paused counter update did not resume.");
+      }
     });
 
     var waiting = Task.Run(() => store.IncrementAsync("returning", 1));
@@ -268,7 +280,9 @@ public sealed class InMemoryRateLimitStoreTests
     {
       admissionStarted.SetResult();
       if (!resume.Wait(timeout))
+      {
         throw new TimeoutException("The paused admission did not resume.");
+      }
     });
 
     var admission = Task.Run(() => store.IncrementAsync("arriving", 60));

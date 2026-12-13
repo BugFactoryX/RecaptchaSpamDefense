@@ -6,6 +6,8 @@ The [root instructions](../AGENTS.md) define authority, scope, and task routing.
 
 Choose by impact on behavior, callers, dependency direction, security, configuration, concurrency, and operations. Reassess when new evidence changes that impact. The [HARD rules](../AGENTS.md#hard-rules) and [STOP_REQUIRED](../AGENTS.md#stop_required) apply in every mode.
 
+Scale the workflow and security controls to the project's size, purpose, and the actual risk of the change. Track production deployment prerequisites with the deployment decision. Continue authorized development and local use that do not depend on those prerequisites.
+
 | Mode | Use when | Work and evidence |
 | --- | --- | --- |
 | `LIGHT` | Clear, local, reversible change such as a documentation correction or isolated fix. | Confirm scope, use the local pattern, run focused checks, and review the diff. |
@@ -22,6 +24,31 @@ When a check fails, identify whether the cause is code, test evidence, configura
 - Choose the simplest typed collection that preserves the required order, uniqueness, concurrency, and lookup behavior. Use straightforward loops or short LINQ, choose `Any()` for existence and `Count` or `Length` for sizes already available, and avoid unnecessary materialization and nested data structures. Justify a keyed or concurrent collection with the workload or contract. The in-memory rate limiter has explicit per-key concurrency needs.
 - Keep feature code with its owner. Map models where the boundary crosses, with a separate mapper only for substantial or reused mapping. Keep startup and DI focused on composition. Check namespaces, actual dependencies, and SDK implicit imports before changing `using` directives. Use shared imports only within their owning project. Add projects or folders for a real responsibility, dependency boundary, or deployment need.
 - For a new project or a substantial restructure, show the proposed owning paths, reused components, dependencies, and reasons for new boundaries. For moves and renames, trace callers, namespaces, project/solution references, DI registrations and lifetimes, options paths, assets, tests, and documentation before editing. Check the same references in review. Preserve existing names and values at the public boundary unless their approved change is in scope.
+
+### Control flow readability
+
+- Never place an `if` statement and its controlled `return`, `throw`, `break`, `continue`, or other executable statement on the same line.
+- Prefer explicit braces for control-flow blocks.
+- Keep guard clauses visually separated from the following execution flow.
+- Apply these rules to production code, tests, documentation and README code examples.
+
+**Incorrect**
+
+```csharp
+if (!result.IsSuccess) return BadRequest("reCAPTCHA verification failed.");
+return Ok(new { result.IsSuccess });
+```
+
+**Correct**
+
+```csharp
+if (!result.IsSuccess)
+{
+    return BadRequest("reCAPTCHA verification failed.");
+}
+
+return Ok(new { result.IsSuccess });
+```
 
 ## Integration and security
 
