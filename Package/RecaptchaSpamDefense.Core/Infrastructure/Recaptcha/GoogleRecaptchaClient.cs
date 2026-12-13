@@ -5,6 +5,8 @@
 /// </summary>
 public sealed class GoogleRecaptchaClient(HttpClient _httpClient)
 {
+  private const int MaximumResponseBytes = 64 * 1024;
+
   public Task<RecaptchaVerifyResponse> VerifyAsync(string secret,
     string token,
     string? remoteIp,
@@ -25,9 +27,42 @@ public sealed class GoogleRecaptchaClient(HttpClient _httpClient)
     if (!string.IsNullOrWhiteSpace(remoteIp))
       fields["remoteip"] = remoteIp;
 
-    return _httpClient.PostFormAndReadJsonAsync<RecaptchaVerifyResponse>(
-      requestUri: "siteverify",
-      formFields: fields,
-      cancellationToken: cancellationToken);
+    return VerifyCoreAsync(fields, cancellationToken);
+  }
+
+  private async Task<RecaptchaVerifyResponse> VerifyCoreAsync(IReadOnlyDictionary<string, string> fields,
+    CancellationToken cancellationToken)
+  {
+    cancellationToken.ThrowIfCancellationRequested();
+
+    using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    var timeout = _httpClient.Timeout;
+    if (timeout != Timeout.InfiniteTimeSpan)
+      budget.CancelAfter(timeout);
+
+    try
+    {
+      var response = await _httpClient.PostFormAndReadJsonAsync<RecaptchaVerifyResponse>(
+        requestUri: "siteverify",
+        formFields: fields,
+        maximumResponseBytes: MaximumResponseBytes,
+        cancellationToken: budget.Token);
+
+      budget.Token.ThrowIfCancellationRequested();
+      return response;
+    }
+    catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException or
+                                      OperationCanceledException or TimeoutException)
+    {
+      cancellationToken.ThrowIfCancellationRequested();
+      if (budget.IsCancellationRequested && exception is not (TimeoutException or
+          OperationCanceledException { InnerException: TimeoutException }))
+      {
+        throw new TaskCanceledException("The reCAPTCHA verification timed out.",
+          new TimeoutException("The verification time budget expired."), budget.Token);
+      }
+
+      throw;
+    }
   }
 }

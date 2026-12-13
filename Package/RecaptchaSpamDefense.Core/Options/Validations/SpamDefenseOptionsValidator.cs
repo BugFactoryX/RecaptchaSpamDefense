@@ -13,6 +13,9 @@ internal class SpamDefenseOptionsValidator : IValidateOptions<SpamDefenseOptions
     if (options.WindowSeconds <= 0)
       return ValidateOptionsResult.Fail("SpamDefense.WindowSeconds must be greater than 0.");
 
+    if (options.RateLimitCapacity <= 0)
+      return ValidateOptionsResult.Fail("SpamDefense.RateLimitCapacity must be greater than 0.");
+
     return ValidateOptionsResult.Success;
   }
 }

@@ -3,6 +3,7 @@
 public sealed class RecaptchaVerifyResponse
 {
   [JsonPropertyName("success")]
+  [JsonRequired]
   public bool Success { get; init; }
 
   // v3 only

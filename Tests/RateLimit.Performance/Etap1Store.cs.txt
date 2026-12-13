@@ -1,0 +1,144 @@
+﻿using System.Runtime.CompilerServices;
+
+[assembly: InternalsVisibleTo("RecaptchaSpamDefense.Core.Tests")]
+
+namespace RecaptchaSpamDefense.Core.Infrastructure.Spam;
+
+public sealed class InMemoryRateLimitStore : IRateLimitStore
+{
+  private const int DefaultCapacity = 10_000;
+  private static readonly Task<RateLimitResult> Allowed = Task.FromResult(new RateLimitResult(false, 0));
+
+  // The admission lock owns dictionary membership and the expiration queue.
+  private readonly ConcurrentDictionary<string, Entry> _entries = new();
+  private readonly Lock _admissionLock = new();
+  private readonly PriorityQueue<string, long> _expirations = new();
+  private readonly TimeProvider _timeProvider;
+  private readonly int _capacity;
+  private readonly int _maxAttempts;
+  private long _nextExpirationTicks = long.MaxValue;
+
+  public InMemoryRateLimitStore(IOptions<SpamDefenseOptions> _spamDefenseOptions)
+    : this(_spamDefenseOptions, TimeProvider.System)
+  {
+  }
+
+  internal InMemoryRateLimitStore(IOptions<SpamDefenseOptions> spamDefenseOptions,
+    TimeProvider timeProvider, int capacity = DefaultCapacity)
+  {
+    var maxAttempts = spamDefenseOptions.Value.MaxAttempts;
+    if (maxAttempts <= 0)
+      throw new ArgumentOutOfRangeException(nameof(spamDefenseOptions.Value.MaxAttempts), "maxAttempts must be greater than 0.");
+
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
+    _timeProvider = timeProvider;
+    _capacity = capacity;
+    _maxAttempts = maxAttempts;
+  }
+
+  internal int TrackedKeyCount => _entries.Count;
+
+  public Task<RateLimitResult> IncrementAsync(string key, int windowSeconds, CancellationToken cancellationToken = default)
+  {
+    if (string.IsNullOrWhiteSpace(key))
+      throw new ArgumentException("Key must not be empty.", nameof(key));
+
+    if (windowSeconds <= 0)
+      throw new ArgumentOutOfRangeException(nameof(windowSeconds), "windowSeconds must be greater than 0.");
+
+    cancellationToken.ThrowIfCancellationRequested();
+
+    if (_entries.TryGetValue(key, out var entry))
+    {
+      lock (entry)
+      {
+        var nowTicks = _timeProvider.GetUtcNow().UtcTicks;
+        // Expiration can remove the entry between lookup and lock acquisition.
+        if (nowTicks < Volatile.Read(ref _nextExpirationTicks) && nowTicks < GetExpirationTicks(entry) &&
+            entry.WindowSeconds == windowSeconds &&
+            _entries.TryGetValue(key, out var current) && ReferenceEquals(entry, current))
+          return IncrementWindow(entry, nowTicks);
+      }
+    }
+
+    return IncrementOrAddWindow(key, windowSeconds, cancellationToken);
+  }
+
+  private Task<RateLimitResult> IncrementOrAddWindow(string key, int windowSeconds, CancellationToken cancellationToken)
+  {
+    lock (_admissionLock)
+    {
+      cancellationToken.ThrowIfCancellationRequested();
+      var now = _timeProvider.GetUtcNow();
+      if (now.UtcTicks >= _nextExpirationTicks)
+        RemoveExpiredWindows(now.UtcTicks);
+
+      if (_expirations.Count < _capacity)
+      {
+        var newEntry = new Entry(windowSeconds, now) { Count = 1 };
+        if (_entries.TryAdd(key, newEntry))
+        {
+          var expirationTicks = GetExpirationTicks(newEntry);
+          _expirations.Enqueue(key, expirationTicks);
+          if (expirationTicks < _nextExpirationTicks)
+            Volatile.Write(ref _nextExpirationTicks, expirationTicks);
+          return Allowed;
+        }
+      }
+
+      // Keep every active counter when full. New keys can retry after the first window expires.
+      if (!_entries.TryGetValue(key, out var entry))
+        return LimitUntil(_nextExpirationTicks, now.UtcTicks);
+
+      lock (entry)
+      {
+        if (entry.WindowSeconds != windowSeconds)
+        {
+          _expirations.Remove(key, out _, out _);
+          entry.WindowSeconds = windowSeconds;
+          entry.WindowStartUtc = now;
+          entry.Count = 0;
+          _expirations.Enqueue(key, GetExpirationTicks(entry));
+          UpdateNextExpiration();
+        }
+
+        return IncrementWindow(entry, now.UtcTicks);
+      }
+    }
+  }
+
+  private void RemoveExpiredWindows(long nowTicks)
+  {
+    while (_expirations.TryPeek(out var key, out var expirationTicks) && expirationTicks <= nowTicks)
+    {
+      var entry = _entries[key];
+      lock (entry)
+        _entries.TryRemove(key, out _);
+
+      _expirations.Dequeue();
+    }
+
+    UpdateNextExpiration();
+  }
+
+  private void UpdateNextExpiration()
+  {
+    Volatile.Write(ref _nextExpirationTicks, _expirations.TryPeek(out _, out var ticks) ? ticks : long.MaxValue);
+  }
+
+  private Task<RateLimitResult> IncrementWindow(Entry entry, long nowTicks)
+  {
+    entry.Count++;
+    return entry.Count > _maxAttempts ? LimitUntil(GetExpirationTicks(entry), nowTicks) : Allowed;
+  }
+
+  private static long GetExpirationTicks(Entry entry) =>
+    entry.WindowStartUtc.UtcTicks + entry.WindowSeconds * TimeSpan.TicksPerSecond;
+
+  private static Task<RateLimitResult> LimitUntil(long expirationTicks, long nowTicks)
+  {
+    var remainingSeconds = (expirationTicks - nowTicks) / (double)TimeSpan.TicksPerSecond;
+    var retryAfter = (int)Math.Clamp(Math.Ceiling(remainingSeconds), 1, int.MaxValue);
+    return Task.FromResult(new RateLimitResult(true, retryAfter));
+  }
+}

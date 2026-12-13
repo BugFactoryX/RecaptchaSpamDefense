@@ -1,4 +1,6 @@
-﻿namespace RecaptchaSpamDefense.Core.Spam;
+﻿using System.Globalization;
+
+namespace RecaptchaSpamDefense.Core.Spam;
 
 public class SpamDefenseService(IRateLimitStore _rateLimitStore,
     IRecaptchaVerifier _recaptchaVerifier,
@@ -78,7 +80,7 @@ public class SpamDefenseService(IRateLimitStore _rateLimitStore,
     if (!includeEmail || string.IsNullOrWhiteSpace(email))
       return $"contact:{ip}";
 
-    return $"contact:{ip}:{email.ToLowerInvariant()}";
+    return string.Create(CultureInfo.InvariantCulture, $"contact-email:{ip.Length}:{ip}:{email.ToLowerInvariant()}");
   }
 
   private static SpamReason GetFailureReason(RecaptchaVerificationResult result)

@@ -1,10 +1,12 @@
 using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using RecaptchaSpamDefense.Core.Composition;
 using RecaptchaSpamDefense.Core.Domain;
 using RecaptchaSpamDefense.Core.Infrastructure.Recaptcha;
+using RecaptchaSpamDefense.Core.Infrastructure.Spam;
 using RecaptchaSpamDefense.Core.Options;
 using RecaptchaSpamDefense.Core.Recaptcha;
 using RecaptchaSpamDefense.Core.Spam;
@@ -29,13 +31,27 @@ public sealed class RecaptchaTests
     ["SpamDefense:RequireRecaptchaToken"] = "true"
   };
 
-  private static ServiceProvider Build(Dictionary<string, string?> config, FakeGoogle? google = null)
+  private static ServiceProvider Build(Dictionary<string, string?> config, FakeGoogle? google = null,
+    IRateLimitStore? rateLimitStore = null, ILogger<RecaptchaVerifier>? logger = null)
   {
     var services = new ServiceCollection();
     services.AddRecaptcha(new ConfigurationBuilder().AddInMemoryCollection(config).Build());
     if (google is not null)
       services.AddHttpClient<GoogleRecaptchaClient>().ConfigurePrimaryHttpMessageHandler(() => google);
+    if (rateLimitStore is not null)
+      services.AddSingleton<IRateLimitStore>(rateLimitStore);
+    if (logger is not null)
+      services.AddSingleton<ILogger<RecaptchaVerifier>>(logger);
     return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+  }
+
+  private static Dictionary<string, string?> CompositeRateLimitConfiguration()
+  {
+    var config = Configuration();
+    config["SpamDefense:UseEmailInRateLimitKey"] = "true";
+    config["SpamDefense:MaxAttempts"] = "1";
+    config["SpamDefense:RequireRecaptchaToken"] = "false";
+    return config;
   }
 
   [Theory]
@@ -84,6 +100,33 @@ public sealed class RecaptchaTests
     config[key] = value;
     using var services = Build(config);
     Assert.ThrowsAny<Exception>(() => services.GetRequiredService<IStartupValidator>().Validate());
+  }
+
+  [Theory]
+  [InlineData(null, 10_000)]
+  [InlineData("17", 17)]
+  public void RateLimitCapacityPreservesTheDefaultAndBindsAnOverride(string? capacity, int expected)
+  {
+    var config = Configuration();
+    if (capacity is not null)
+      config["SpamDefense:RateLimitCapacity"] = capacity;
+
+    using var services = Build(config);
+    services.GetRequiredService<IStartupValidator>().Validate();
+    Assert.Equal(expected, services.GetRequiredService<IOptions<SpamDefenseOptions>>().Value.RateLimitCapacity);
+  }
+
+  [Theory]
+  [InlineData("0")]
+  [InlineData("-1")]
+  public void InvalidRateLimitCapacityFailsAtStartup(string capacity)
+  {
+    var config = Configuration();
+    config["SpamDefense:RateLimitCapacity"] = capacity;
+    using var services = Build(config);
+
+    var exception = Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IStartupValidator>().Validate());
+    Assert.Contains("SpamDefense.RateLimitCapacity", exception.Message);
   }
 
   [Fact]
@@ -171,6 +214,57 @@ public sealed class RecaptchaTests
     Assert.Equal(SpamReason.RecaptchaLowScore, result.Decision.Reason);
   }
 
+  [Theory]
+  [InlineData(true, "192.0.2.10", " Visitor@Example.Test ", "contact-email:10:192.0.2.10:visitor@example.test")]
+  [InlineData(true, "2001:db8::10", "Visitor@Example.Test", "contact-email:12:2001:db8::10:visitor@example.test")]
+  [InlineData(false, "2001:db8::10", "Visitor@Example.Test", "contact:2001:db8::10")]
+  [InlineData(true, "192.0.2.10", "   ", "contact:192.0.2.10")]
+  public async Task CustomRateLimitStoreReceivesTheKeyAndControlsTheDecision(bool includeEmail, string ip,
+    string email, string expectedKey)
+  {
+    var config = Configuration();
+    config["SpamDefense:UseEmailInRateLimitKey"] = includeEmail ? "true" : "false";
+    var store = new RecordingRateLimitStore();
+    var google = new FakeGoogle("{}");
+    using var services = Build(config, google, store);
+    using var cancellation = new CancellationTokenSource();
+
+    var result = await services.GetRequiredService<ISpamDefenseService>().EvaluateAsync(
+      new SpamDefenseRequest(email, ip, null, "token"), cancellation.Token);
+
+    Assert.Equal((expectedKey, 60, cancellation.Token), Assert.Single(store.Requests));
+    Assert.Equal(SpamReason.RateLimited, result.Decision.Reason);
+    Assert.Equal(19, result.Decision.RetryAfterSeconds);
+    Assert.Null(google.Url);
+  }
+
+  [Fact]
+  public async Task PreviouslyAmbiguousFieldBoundariesUseIndependentCounters()
+  {
+    using var services = Build(CompositeRateLimitConfiguration());
+    var service = services.GetRequiredService<ISpamDefenseService>();
+    var first = new SpamDefenseRequest("group:visitor@example.test", "unit-peer", null, null);
+    var second = new SpamDefenseRequest("visitor@example.test", "unit-peer:group", null, null);
+
+    Assert.True((await service.EvaluateAsync(first)).Decision.IsAllowed);
+    Assert.True((await service.EvaluateAsync(second)).Decision.IsAllowed);
+    Assert.Equal(SpamReason.RateLimited, (await service.EvaluateAsync(first)).Decision.Reason);
+    Assert.Equal(SpamReason.RateLimited, (await service.EvaluateAsync(second)).Decision.Reason);
+  }
+
+  [Theory]
+  [InlineData("192.0.2.10")]
+  [InlineData("2001:db8::10")]
+  public async Task EmailCaseAndWhitespaceVariantsUseTheSameCounter(string ip)
+  {
+    using var services = Build(CompositeRateLimitConfiguration());
+    var service = services.GetRequiredService<ISpamDefenseService>();
+
+    Assert.True((await service.EvaluateAsync(new(" Visitor@EXAMPLE.TEST ", ip, null, null))).Decision.IsAllowed);
+    Assert.Equal(SpamReason.RateLimited,
+      (await service.EvaluateAsync(new("visitor@example.test", ip, null, null))).Decision.Reason);
+  }
+
   [Fact]
   public async Task MissingTokenNeverCallsGoogle()
   {
@@ -181,15 +275,244 @@ public sealed class RecaptchaTests
     Assert.Null(google.Url);
   }
 
-  private sealed class FakeGoogle(string json) : HttpMessageHandler
+  [Fact]
+  public async Task PublicVerifierConstructorStillSupportsDirectUse()
+  {
+    using var services = Build(Configuration("V2"));
+    using var google = new FakeGoogle("{\"success\":true}");
+    using var client = new HttpClient(google, disposeHandler: false)
+    {
+      BaseAddress = new Uri("https://example.test/api/")
+    };
+    IRecaptchaVerifier verifier = new RecaptchaVerifier(
+      client: new GoogleRecaptchaClient(client),
+      settings: services.GetRequiredService<RecaptchaSettingsProvider>());
+
+    var result = await verifier.VerifyAsync(new RecaptchaVerificationRequest("test-token", null));
+
+    Assert.True(result.IsSuccess);
+    Assert.Equal("https://example.test/api/siteverify", google.Url);
+  }
+
+  [Theory]
+  [InlineData(HttpStatusCode.ServiceUnavailable, "private-test-marker", "http-status", 503)]
+  [InlineData(HttpStatusCode.OK, "", "invalid-json", null)]
+  [InlineData(HttpStatusCode.OK, "{\"value\":\"private-test-marker\"", "invalid-json", null)]
+  [InlineData(HttpStatusCode.OK, "null", "invalid-json", null)]
+  [InlineData(HttpStatusCode.OK, "{}", "invalid-json", null)]
+  [InlineData(HttpStatusCode.OK, "{\"success\":null}", "invalid-json", null)]
+  public async Task HttpAndJsonFailuresAreSanitizedInDependencyInjection(HttpStatusCode status, string body,
+    string category, int? statusCode)
+  {
+    var google = new FakeGoogle(body, status);
+    var logger = new RecordingVerifierLogger();
+    using var services = Build(Configuration(), google, logger: logger);
+
+    var result = await services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", "192.0.2.10"));
+
+    Assert.Equal("verify-request-failed", Assert.Single(result.ErrorCodes!));
+    Assert.False(result.IsSuccess);
+    AssertFailureDiagnostic(logger, RecaptchaVersion.V3, category, statusCode);
+    Assert.Equal(1, google.Calls);
+  }
+
+  [Theory]
+  [InlineData("timeout")]
+  [InlineData("transport-canceled")]
+  [InlineData("transport")]
+  public async Task ExpectedTransportExceptionsHaveDistinctSanitizedDiagnostics(string category)
+  {
+    const string privateMessage = "private-test-marker test-token v3-secret 192.0.2.10";
+    Exception failure = category switch
+    {
+      "timeout" => new TaskCanceledException(privateMessage, new TimeoutException(privateMessage)),
+      "transport-canceled" => new OperationCanceledException(privateMessage),
+      _ => new HttpRequestException(HttpRequestError.NameResolutionError, privateMessage)
+    };
+    var logger = new RecordingVerifierLogger();
+    var google = new FakeGoogle("", failure: failure);
+    using var services = Build(Configuration(), google, logger: logger);
+
+    var result = await services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", "192.0.2.10"));
+
+    Assert.Equal("verify-request-failed", Assert.Single(result.ErrorCodes!));
+    Assert.False(result.IsSuccess);
+    AssertFailureDiagnostic(logger, RecaptchaVersion.V3, category, null);
+    Assert.Equal(1, google.Calls);
+  }
+
+  [Fact]
+  public async Task ResponseLimitHasItsOwnDiagnostic()
+  {
+    var google = new FakeGoogle("{\"success\":true}" + new string(' ', 64 * 1024));
+    var logger = new RecordingVerifierLogger();
+    using var services = Build(Configuration(), google, logger: logger);
+
+    var result = await services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", null));
+
+    Assert.Equal("verify-request-failed", Assert.Single(result.ErrorCodes!));
+    Assert.False(result.IsSuccess);
+    AssertFailureDiagnostic(logger, RecaptchaVersion.V3, "response-limit", null);
+  }
+
+  [Fact]
+  public async Task CallerCancellationProducesNoFailureDiagnostic()
+  {
+    var cancellation = new CancellationToken(canceled: true);
+    var google = new FakeGoogle("{}");
+    var logger = new RecordingVerifierLogger();
+    using var services = Build(Configuration(), google, logger: logger);
+
+    var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+      services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", null), cancellation));
+
+    Assert.Equal(cancellation, error.CancellationToken);
+    Assert.Empty(logger.Entries);
+    Assert.Equal(0, google.Calls);
+  }
+
+  [Fact]
+  public async Task ProgrammingErrorsAreNotReportedAsProviderFailures()
+  {
+    var failure = new InvalidOperationException("Synthetic handler configuration error.");
+    var logger = new RecordingVerifierLogger();
+    using var services = Build(Configuration(), new FakeGoogle("", failure: failure), logger: logger);
+
+    var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+      services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", null)));
+
+    Assert.Same(failure, error);
+    Assert.Empty(logger.Entries);
+  }
+
+  [Theory]
+  [InlineData("V2", RecaptchaVersion.V2)]
+  [InlineData("V3", RecaptchaVersion.V3)]
+  public async Task ProviderRejectionKeepsTheExistingErrorCodes(string configuredVersion, RecaptchaVersion version)
+  {
+    var google = new FakeGoogle("{\"success\":false,\"error-codes\":[\"timeout-or-duplicate\"]}");
+    var logger = new RecordingVerifierLogger();
+    using var services = Build(Configuration(configuredVersion), google, logger: logger);
+
+    var result = await services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", null, version));
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal("timeout-or-duplicate", Assert.Single(result.ErrorCodes!));
+    Assert.Empty(logger.Entries);
+    Assert.Equal(1, google.Calls);
+  }
+
+  [Theory]
+  [InlineData("V2", RecaptchaVersion.V2)]
+  [InlineData("V3", RecaptchaVersion.V3)]
+  public async Task SuccessWithProviderErrorsIsRejected(string configuredVersion, RecaptchaVersion version)
+  {
+    var google = new FakeGoogle(
+      "{\"success\":true,\"score\":0.9,\"action\":\"contact_submit\",\"error-codes\":[\"private-test-marker\"]}");
+    var logger = new RecordingVerifierLogger();
+    using var services = Build(Configuration(configuredVersion), google, logger: logger);
+
+    var result = await services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", null, version));
+
+    Assert.False(result.IsSuccess);
+    Assert.Equal("verify-request-failed", Assert.Single(result.ErrorCodes!));
+    AssertFailureDiagnostic(logger, version, "inconsistent-response", null);
+  }
+
+  [Theory]
+  [InlineData("0", "0", null)]
+  [InlineData("0.5", "0.5", null)]
+  [InlineData("1", "0.5", null)]
+  [InlineData("0.4", "0.5", "low-score")]
+  [InlineData("-0.1", "0", "low-score")]
+  [InlineData("1e309", "0.5", "low-score")]
+  [InlineData(null, "0.5", "low-score")]
+  [InlineData("1.1", "0.5", "verify-request-failed")]
+  public async Task V3PreservesScoreBoundariesAndRejectsOutOfRangeScores(string? score, string threshold,
+    string? failure)
+  {
+    var config = Configuration();
+    config["RecaptchaSettings:V3:Validations:ScoreThreshold"] = threshold;
+    var scoreField = score is null ? "" : $",\"score\":{score}";
+    var google = new FakeGoogle($"{{\"success\":true,\"action\":\"contact_submit\"{scoreField}}}");
+    var logger = new RecordingVerifierLogger();
+    using var services = Build(config, google, logger: logger);
+
+    var result = await services.GetRequiredService<IRecaptchaVerifier>().VerifyAsync(new("test-token", null));
+
+    Assert.Equal(failure is null, result.IsSuccess);
+    if (failure is null)
+      Assert.Empty(result.ErrorCodes!);
+    else
+      Assert.Equal(failure, Assert.Single(result.ErrorCodes!));
+
+    if (failure == "verify-request-failed")
+      AssertFailureDiagnostic(logger, RecaptchaVersion.V3, "invalid-score", null);
+    else
+      Assert.Empty(logger.Entries);
+  }
+
+  private static void AssertFailureDiagnostic(RecordingVerifierLogger logger, RecaptchaVersion version, string category,
+    int? statusCode)
+  {
+    var entry = Assert.Single(logger.Entries);
+    Assert.Equal(LogLevel.Warning, entry.Level);
+    Assert.Null(entry.Exception);
+    Assert.Equal("siteverify", entry.Fields["Operation"]);
+    Assert.Equal(version, entry.Fields["Version"]);
+    Assert.Equal(category, entry.Fields["FailureCategory"]);
+    Assert.Equal(statusCode, entry.Fields["StatusCode"]);
+    Assert.Equal(new[] { "FailureCategory", "Operation", "StatusCode", "Version", "{OriginalFormat}" },
+      entry.Fields.Keys.Order(StringComparer.Ordinal));
+    Assert.DoesNotContain("private-test-marker", entry.Message);
+    Assert.DoesNotContain("test-token", entry.Message);
+    Assert.DoesNotContain("v3-secret", entry.Message);
+    Assert.DoesNotContain("192.0.2.10", entry.Message);
+  }
+
+  private sealed class RecordingVerifierLogger : ILogger<RecaptchaVerifier>
+  {
+    public List<(LogLevel Level, string Message, Exception? Exception, IReadOnlyDictionary<string, object?> Fields)>
+      Entries { get; } = [];
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+      Func<TState, Exception?, string> formatter)
+    {
+      var properties = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(state);
+      Entries.Add((logLevel, formatter(state, exception), exception, properties.ToDictionary(p => p.Key, p => p.Value)));
+    }
+  }
+
+  private sealed class RecordingRateLimitStore : IRateLimitStore
+  {
+    public List<(string Key, int WindowSeconds, CancellationToken CancellationToken)> Requests { get; } = [];
+
+    public Task<RateLimitResult> IncrementAsync(string key, int windowSeconds, CancellationToken cancellationToken)
+    {
+      Requests.Add((key, windowSeconds, cancellationToken));
+      return Task.FromResult(new RateLimitResult(true, 19));
+    }
+  }
+
+  private sealed class FakeGoogle(string json, HttpStatusCode status = HttpStatusCode.OK, Exception? failure = null)
+    : HttpMessageHandler
   {
     public string? Url { get; private set; }
     public string? Form { get; private set; }
+    public int Calls { get; private set; }
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+      Calls++;
       Url = request.RequestUri!.ToString();
       Form = await request.Content!.ReadAsStringAsync(cancellationToken);
-      return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+      if (failure is not null)
+        throw failure;
+
+      return new HttpResponseMessage(status) { Content = new StringContent(json) };
     }
   }
 }

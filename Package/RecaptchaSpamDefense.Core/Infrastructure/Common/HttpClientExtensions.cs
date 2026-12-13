@@ -4,19 +4,24 @@ public static class HttpClientExtensions
 {
   private static readonly JsonSerializerOptions DefaultJsonOptions = new(JsonSerializerDefaults.Web);
 
-  public static async Task<T> PostFormAndReadJsonAsync<T>(this HttpClient httpClient,
+  public static Task<T> PostFormAndReadJsonAsync<T>(this HttpClient httpClient,
     string requestUri,
     IReadOnlyDictionary<string, string> formFields,
-    CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default) =>
+    PostFormAndReadJsonAsync<T>(httpClient, requestUri, formFields, null, cancellationToken);
+
+  internal static async Task<T> PostFormAndReadJsonAsync<T>(this HttpClient httpClient,
+    string requestUri,
+    IReadOnlyDictionary<string, string> formFields,
+    int? maximumResponseBytes,
+    CancellationToken cancellationToken)
   {
     ArgumentNullException.ThrowIfNull(httpClient);
     ArgumentException.ThrowIfNullOrWhiteSpace(requestUri);
 
-    using var content = new FormUrlEncodedContent(formFields);
-
     using var request = new HttpRequestMessage(HttpMethod.Post, requestUri)
     {
-      Content = content
+      Content = new FormUrlEncodedContent(formFields)
     };
 
     request.Headers.Accept.Clear();
@@ -27,32 +32,27 @@ public static class HttpClientExtensions
       HttpCompletionOption.ResponseHeadersRead,
       cancellationToken);
 
-
     if (!response.IsSuccessStatusCode)
-    {
-      var body = await SafeReadAsStringAsync(response.Content, cancellationToken);
-      throw new HttpRequestException(
-        $"HTTP {(int)response.StatusCode} ({response.ReasonPhrase}) while calling '{requestUri}'. Body: {body}");
-    }
+      throw new HttpRequestException("The HTTP request returned a non-success status.", null, response.StatusCode);
+
+    if (maximumResponseBytes is { } limit)
+      await response.Content.LoadIntoBufferAsync(limit, cancellationToken);
 
     await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
 
+    // LoadIntoBufferAsync can reuse content that a handler has already buffered.
+    if (maximumResponseBytes is { } bufferedLimit &&
+        (!stream.CanSeek || stream.Length - stream.Position > bufferedLimit))
+      throw new HttpRequestException(HttpRequestError.ConfigurationLimitExceeded,
+        "The response body could not be read within the configured size limit.");
+
     var result = await JsonSerializer.DeserializeAsync<T>(stream, DefaultJsonOptions, cancellationToken);
-    if (result is null)
-      throw new InvalidOperationException($"Failed to deserialize JSON response from '{requestUri}' into {typeof(T).Name}.");
+    if (result is not null)
+      return result;
 
-    return result;
-  }
+    if (maximumResponseBytes.HasValue)
+      throw new JsonException("The response did not contain a JSON value.");
 
-  private static async Task<string> SafeReadAsStringAsync(HttpContent content, CancellationToken cancellationToken)
-  {
-    try
-    {
-      return await content.ReadAsStringAsync(cancellationToken);
-    }
-    catch
-    {
-      return "<unavailable>";
-    }
+    throw new InvalidOperationException("The response did not contain a JSON value.");
   }
 }

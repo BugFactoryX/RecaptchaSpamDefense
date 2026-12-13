@@ -108,7 +108,64 @@ public sealed class DemoTests
     Assert.Equal(5, google.Calls);
   }
 
-  private static FormUrlEncodedContent Form(string html, string name = "Demo visitor", string token = "unit-token", string honeypot = "")
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task SaturatedStoreKeepsExistingQuotaAndLimitsNewKeysBeforeGoogle(bool includeEmail)
+  {
+    var config = RenderingTests.Config();
+    config["SpamDefense:RateLimitCapacity"] = "1";
+    config["SpamDefense:MaxAttempts"] = "2";
+    config["SpamDefense:UseEmailInRateLimitKey"] = includeEmail ? "true" : "false";
+    var google = new FakeGoogle("{\"success\":true}");
+    using var factory = CreateFactory(google, config);
+    using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+    var html = await client.GetStringAsync("/recaptcha/v2");
+
+    using var admitted = await client.PostAsync("/recaptcha/v2", Form(html));
+    Assert.Contains("Verification succeeded", await admitted.Content.ReadAsStringAsync());
+    using var otherEmail = await client.PostAsync("/recaptcha/v2", Form(html, email: "other@example.test"));
+    var result = await otherEmail.Content.ReadAsStringAsync();
+
+    if (includeEmail)
+    {
+      Assert.Equal(HttpStatusCode.TooManyRequests, otherEmail.StatusCode);
+      Assert.InRange(otherEmail.Headers.RetryAfter?.Delta ?? TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60));
+      Assert.Contains("RateLimited", result);
+      Assert.Equal(1, google.Calls);
+
+      using var returning = await client.PostAsync("/recaptcha/v2", Form(html));
+      Assert.Contains("Verification succeeded", await returning.Content.ReadAsStringAsync());
+    }
+    else
+    {
+      Assert.Equal(HttpStatusCode.OK, otherEmail.StatusCode);
+      Assert.Contains("Verification succeeded", result);
+    }
+
+    using var blocked = await client.PostAsync("/recaptcha/v2", Form(html));
+    Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+    Assert.NotNull(blocked.Headers.RetryAfter?.Delta);
+    Assert.Equal(2, google.Calls);
+  }
+
+  [Fact]
+  public async Task DemoUsesTheConnectionIpWithoutForwardingMiddleware()
+  {
+    var google = new FakeGoogle("{\"success\":true}");
+    using var factory = CreateFactory(google);
+    using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+    client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.10");
+    var html = await client.GetStringAsync("/recaptcha/v2");
+
+    using var response = await client.PostAsync("/recaptcha/v2", Form(html));
+
+    Assert.Contains("Verification succeeded", await response.Content.ReadAsStringAsync());
+    Assert.Contains("remoteip=127.0.0.1", google.Form);
+  }
+
+  private static FormUrlEncodedContent Form(string html, string name = "Demo visitor", string token = "unit-token",
+    string honeypot = "", string email = "visitor@example.test")
   {
     var csrf = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
     Assert.NotEmpty(csrf);
@@ -116,7 +173,7 @@ public sealed class DemoTests
     {
       ["__RequestVerificationToken"] = WebUtility.HtmlDecode(csrf),
       ["Name"] = name,
-      ["Email"] = "visitor@example.test",
+      ["Email"] = email,
       ["Message"] = "Test message",
       ["RecaptchaToken"] = token,
       ["Honeypot"] = honeypot,
@@ -125,12 +182,12 @@ public sealed class DemoTests
     });
   }
 
-  private static WebApplicationFactory<Program> CreateFactory(FakeGoogle google) =>
+  private static WebApplicationFactory<Program> CreateFactory(FakeGoogle google, Dictionary<string, string?>? settings = null) =>
     new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
     {
       builder.UseEnvironment("Development");
       builder.ConfigureLogging(logging => logging.ClearProviders());
-      builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(RenderingTests.Config()));
+      builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings ?? RenderingTests.Config()));
       builder.ConfigureServices(services =>
       {
         services.AddDataProtection().UseEphemeralDataProtectionProvider();
