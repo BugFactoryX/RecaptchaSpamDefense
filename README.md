@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-A reusable .NET library and ASP.NET Core MVC integration for Google reCAPTCHA, with a runnable demo. Use V2 checkbox or V3 verification on its own, or put both on the same page in separate forms.
+A .NET 10 library and ASP.NET Core MVC reference implementation for protecting web forms with server-side Google reCAPTCHA v2 and v3 verification. The runnable demo supports each version on its own or both versions in separate forms on the same page.
 
 [Quick Start](#quick-start) · [Configuration](#configuration) · [Usage](#usage) · [Testing](#testing)
 
@@ -32,7 +32,7 @@ flowchart LR
     Core --> Google["Google reCAPTCHA API"]
 ```
 
-The optional spam service checks the honeypot and rate limit before sending an eligible token to Google for verification.
+The optional spam service checks the honeypot and rate limit before sending an eligible token to Google for verification. Rate-limit counters are process-local. See the [rate-limit deployment considerations](docs/rate-limit.md#deployment-decision) for hosting details.
 
 <a name="demo-flow"></a>
 
@@ -86,6 +86,8 @@ The [demo appsettings.json](Package/RecaptchaSpamDefense.AspNetCore.Mvc/appsetti
 Each enabled version uses its own `Keys:SiteKey` and `Keys:SecretKey`. The demo uses `V3:Validations:ExpectedAction` of `contact_submit` and `V3:Validations:ScoreThreshold` of `0.5`. See [configuration and compatibility](docs/configuration.md) for all settings.
 
 ## Usage
+
+The [Core project](Package/RecaptchaSpamDefense.Core/RecaptchaSpamDefense.Core.csproj) can be packed locally. Use the ASP.NET Core MVC integration from this repository's source.
 
 Register `builder.Services.AddRecaptchaSpamDefenseMvc(builder.Configuration)` and import the helpers in `Views/_ViewImports.cshtml`. See [MVC integration](docs/architecture.md#mvc-integration) for namespaces and static assets.
 
